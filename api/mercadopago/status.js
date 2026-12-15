@@ -1,0 +1,28 @@
+// GET /api/mercadopago/status?transacao=<id> — atleta consulta a situação.
+// Consulta a API do MP e sincroniza; retorno de página de sucesso NUNCA aprova.
+const { ler } = require('../_store');
+const mp = require('../_mp');
+module.exports = async (req, res) => {
+  try {
+    if (req.method !== 'GET') return res.status(405).json({ erro: 'metodo' });
+    const url = new URL(req.url, 'https://x');
+    const transacao = url.searchParams.get('transacao') || '';
+    const db = await ler();
+    let reg = (db.pagamentos || []).find(p => p.id === transacao);
+    if (!reg) return res.status(404).json({ erro: 'Transação não encontrada.' });
+    if (reg.mpPaymentId && mp.configurado() && reg.status !== 'Confirmado') {
+      try { await mp.sincronizarPagamento(await mp.consultarPagamento(reg.mpPaymentId)); } catch (e) { /* mantém último status conhecido */ }
+      const db2 = await ler();
+      reg = (db2.pagamentos || []).find(p => p.id === transacao) || reg;
+      var insc = (db2.inscricoes || []).find(i => i.id === reg.inscricaoId);
+      var evento = (db2.eventos || []).find(e => e.id === reg.eventoId);
+    } else {
+      var insc = (db.inscricoes || []).find(i => i.id === reg.inscricaoId);
+      var evento = (db.eventos || []).find(e => e.id === reg.eventoId);
+    }
+    return res.json({ ok: true, transacaoId: reg.id, numero: insc && insc.numero,
+      evento: evento && evento.nome, valor: reg.valor, metodo: reg.metodo,
+      status: reg.status, statusMp: reg.statusMp || null, expiraEm: reg.expiraEm || null,
+      confirmadoEm: reg.confirmadoEm || null });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};

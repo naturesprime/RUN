@@ -839,7 +839,8 @@ fetch("/api/dados").then(r=>r.json()).then(d=>{
  +"<h3>"+e.nome+"</h3><p>"+[e.data,e.horario,e.local,e.cidade].filter(Boolean).join(" · ")+"</p>"
  +(e.descricao?"<p>"+e.descricao+"</p>":"")
  +"<p><strong>"+e.status+"</strong>"+(e.valor?" · R$ "+e.valor:"")+"</p>"
- +(e.linkInscricao?'<a href="'+e.linkInscricao+'" style="display:inline-block;background:#00713A;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:700">Inscreva-se</a>':"")
+ +(e.linkInscricao?'<a href="'+e.linkInscricao+'" style="display:inline-block;background:#00713A;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:700">Inscreva-se</a>'
+   :(["Publicado","Inscrições abertas"].includes(e.status)&&e.valor?'<a href="inscricao.html?evento='+e.id+'" style="display:inline-block;background:#00713A;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:700">Inscreva-se e pague online</a>':""))
  +"</article>").join("");
 }).catch(()=>{});
 </script>

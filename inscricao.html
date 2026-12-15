@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inscrição — Nature's Prime Run</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f6f8;color:#111}
+.wrap{max-width:560px;margin:0 auto;padding:22px 16px 48px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:20px;margin-top:16px}
+h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:0 0 10px}
+.sub{color:#555}label{display:grid;gap:6px;font-size:13px;font-weight:650;color:#333;margin-bottom:12px}
+input,select{padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;font:inherit;width:100%;box-sizing:border-box}
+.btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:#00713A;color:#fff;font-weight:800;font-size:16px;cursor:pointer}
+.btn.ghost{background:#fff;border:1px solid #d1d5db;color:#111}
+.metodos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.metodos button{padding:14px;border:2px solid #d1d5db;border-radius:12px;background:#fff;font-weight:750;cursor:pointer}
+.metodos button.on{border-color:#00713A;background:#e8f5ee}
+.erro{color:#b91c1c;font-weight:650;min-height:20px}
+.qr{display:block;margin:14px auto;max-width:260px;width:100%}
+code.copia{display:block;word-break:break-all;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:10px;padding:12px;font-size:12px}
+.badge{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:800;background:#fef3c7;color:#92400e}
+.badge.ok{background:#dcfce7;color:#166534}.badge.red{background:#fee2e2;color:#991b1b}
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="sub" style="margin:0">NATURE'S PRIME RUN</p>
+<h1>Inscrição do atleta</h1>
+<div class="card" id="formCard">
+ <form id="f">
+  <label>Evento<select name="eventoId" id="evento" required><option value="">Carregando eventos…</option></select></label>
+  <p class="sub" id="eventoInfo"></p>
+  <label>Nome completo<input name="nome" required autocomplete="name"></label>
+  <label>CPF<input name="cpf" required inputmode="numeric" placeholder="000.000.000-00"></label>
+  <label>E-mail<input name="email" type="email" required autocomplete="email"></label>
+  <label>Telefone / WhatsApp<input name="telefone" inputmode="tel" autocomplete="tel"></label>
+  <label>Equipe<input name="equipe" placeholder="Nature's Prime Run"></label>
+  <label>Distância<select name="distancia" id="distancia"><option value="">Selecione…</option></select></label>
+  <label>Tamanho da camiseta<select name="camiseta"><option>P</option><option selected>M</option><option>G</option><option>GG</option><option>XG</option></select></label>
+  <label>Forma de pagamento</label>
+  <div class="metodos">
+   <button type="button" id="mPix" class="on">Pix<br><small>QR Code / Copia e Cola</small></button>
+   <button type="button" id="mCartao">Cartão de crédito<br><small>parcelamento conforme a conta</small></button>
+  </div>
+  <p class="erro" id="erro"></p>
+  <button class="btn" type="submit" id="enviar">Inscrever e pagar</button>
+  <p class="sub" style="font-size:12.5px">Pagamento processado pelo Mercado Pago. A inscrição só é confirmada após a confirmação do pagamento pelo Mercado Pago — voltar para esta página não confirma sozinho.</p>
+ </form>
+</div>
+<div class="card" id="pagCard" style="display:none"></div>
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const brl=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+let eventos=[],metodo="pix",transacao=null,timer=null;
+const idem=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());
+$("#mPix").onclick=()=>{metodo="pix";$("#mPix").classList.add("on");$("#mCartao").classList.remove("on")};
+$("#mCartao").onclick=()=>{metodo="cartao";$("#mCartao").classList.add("on");$("#mPix").classList.remove("on")};
+function infoEvento(){
+ const e=eventos.find(x=>x.id===$("#evento").value);
+ $("#eventoInfo").textContent=e?([e.data?e.data.split("-").reverse().join("/"):"",e.horario,e.local,e.cidade].filter(Boolean).join(" · ")+" — "+brl(e.valor)):"";
+ $("#distancia").innerHTML='<option value="">Selecione…</option>'+((e&&e.distancias)||[]).map(d=>"<option>"+esc(d)+"</option>").join("");
+}
+async function carregar(){
+ try{
+  const d=await (await fetch("/api/dados")).json();
+  eventos=(d.eventos||[]).filter(e=>["Publicado","Inscrições abertas"].includes(e.status));
+  const pre=new URLSearchParams(location.search).get("evento");
+  $("#evento").innerHTML='<option value="">Selecione o evento…</option>'+eventos.map(e=>'<option value="'+e.id+'"'+(e.id===pre?" selected":"")+">"+esc(e.nome)+"</option>").join("");
+  if(!eventos.length)$("#erro").textContent="Nenhum evento com inscrições abertas no momento.";
+  infoEvento();
+ }catch(e){$("#erro").textContent="Não foi possível carregar os eventos agora."}
+}
+$("#evento").onchange=infoEvento;
+function mostrarPagamento(r){
+ transacao=r.transacaoId;
+ $("#formCard").style.display="none";
+ const c=$("#pagCard");c.style.display="block";
+ c.innerHTML="<h2>"+esc(r.evento||"Inscrição")+"</h2>"
+  +"<p>Inscrição nº <strong>"+esc(r.numero??"—")+"</strong> · Valor <strong>"+brl(r.valor)+"</strong> · "+esc(r.metodo||"")+"</p>"
+  +'<p>Situação: <span class="badge" id="st">Aguardando pagamento</span></p>'
+  +(r.expiraEm?"<p class='sub'>Pague até "+new Date(r.expiraEm).toLocaleString("pt-BR")+".</p>":"")
+  +(r.qrCodeBase64?'<img class="qr" alt="QR Code Pix" src="data:image/png;base64,'+r.qrCodeBase64+'">':"")
+  +(r.pixCopiaCola?'<label>Pix Copia e Cola<code class="copia" id="copia">'+esc(r.pixCopiaCola)+'</code></label>'
+    +'<button class="btn ghost" onclick="navigator.clipboard.writeText(document.getElementById(\'copia\').textContent);this.textContent=\'Copiado!\'">Copiar código Pix</button>':"")
+  +(r.checkoutUrl?'<p><a class="btn" style="text-align:center;text-decoration:none" href="'+esc(r.checkoutUrl)+'">Pagar com cartão no Mercado Pago</a></p>':"")
+  +'<p class="sub">Assim que o Mercado Pago confirmar, esta página atualiza sozinha. Guarde o código da transação: <code>'+esc(r.transacaoId)+"</code></p>";
+ clearInterval(timer);timer=setInterval(consultar,5000);consultar();
+}
+async function consultar(){
+ if(!transacao)return;
+ try{
+  const r=await (await fetch("/api/mercadopago/status?transacao="+encodeURIComponent(transacao))).json();
+  const st=$("#st");if(!st||!r.ok)return;
+  if(r.status==="Confirmado"){st.textContent="PAGO — inscrição confirmada ✅";st.className="badge ok";clearInterval(timer)}
+  else if(r.status==="Rejeitado"){st.textContent="Pagamento rejeitado — tente novamente ou fale com a organização";st.className="badge red";clearInterval(timer)}
+  else st.textContent="Aguardando pagamento…";
+ }catch(e){}
+}
+$("#f").onsubmit=async e=>{
+ e.preventDefault();$("#erro").textContent="";$("#enviar").disabled=true;$("#enviar").textContent="Gerando cobrança…";
+ const d=Object.fromEntries(new FormData(e.target));d.metodo=metodo;
+ try{
+  const r=await fetch("/api/mercadopago/criar-inscricao",{method:"POST",
+   headers:{"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify(d)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.ok)throw new Error(j.erro||"Não foi possível gerar a cobrança.");
+  mostrarPagamento(j);
+ }catch(err){$("#erro").textContent=err.message;$("#enviar").disabled=false;$("#enviar").textContent="Inscrever e pagar"}
+};
+(async()=>{
+ const t=new URLSearchParams(location.search).get("transacao");
+ if(t){ // retorno do checkout: só consulta a situação real, nunca aprova aqui
+  transacao=t;
+  try{const r=await (await fetch("/api/mercadopago/status?transacao="+encodeURIComponent(t))).json();
+   if(r.ok){mostrarPagamento({transacaoId:t,numero:r.numero,evento:r.evento,valor:r.valor,metodo:r.metodo,expiraEm:r.expiraEm});return}
+  }catch(e){}
+ }
+ carregar();
+})();
+</script>
+</body>
+</html>

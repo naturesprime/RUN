@@ -1,0 +1,102 @@
+// Integração oficial Mercado Pago — somente backend.
+// Variáveis de ambiente (Vercel, configuradas pelo dono; nunca no navegador/chat):
+//   MERCADOPAGO_ACCESS_TOKEN   - segredo, só servidor
+//   MERCADOPAGO_PUBLIC_KEY     - pública, frontend onde necessário
+//   MERCADOPAGO_WEBHOOK_SECRET - segredo de assinatura do webhook
+//   MERCADOPAGO_API_BASE       - opcional, só testes locais (mock); padrão API oficial
+const crypto = require('crypto');
+const { ler, salvar } = require('./_store');
+const cfg = () => ({
+  token: process.env.MERCADOPAGO_ACCESS_TOKEN || '',
+  publicKey: process.env.MERCADOPAGO_PUBLIC_KEY || '',
+  webhookSecret: process.env.MERCADOPAGO_WEBHOOK_SECRET || '',
+  base: (process.env.MERCADOPAGO_API_BASE || 'https://api.mercadopago.com').replace(/\/$/, ''),
+});
+const configurado = () => !!cfg().token;
+async function mpFetch(caminho, opcoes = {}) {
+  const { token, base } = cfg();
+  const r = await fetch(base + caminho, {
+    ...opcoes,
+    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error('Mercado Pago recusou: ' + ((j && j.message) || ('HTTP ' + r.status))); e.status = r.status; e.detalhe = j; throw e; }
+  return j;
+}
+// Pix direto (QR Code + Copia e Cola) via Payments API.
+async function criarPix({ valor, descricao, email, nome, cpf, transacaoId, expiraEm, notificationUrl }) {
+  return mpFetch('/v1/payments', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': transacaoId },
+    body: JSON.stringify({
+      transaction_amount: +valor,
+      description: descricao,
+      payment_method_id: 'pix',
+      external_reference: transacaoId,
+      notification_url: notificationUrl,
+      date_of_expiration: expiraEm,
+      payer: { email, first_name: (nome || '').split(' ')[0] || 'Atleta', identification: cpf ? { type: 'CPF', number: cpf } : undefined },
+    }),
+  });
+}
+// Cartão de crédito + parcelamento via Checkout Pro (preferência oficial).
+async function criarPreferencia({ valor, descricao, email, transacaoId, notificationUrl, backUrl }) {
+  return mpFetch('/checkout/preferences', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': transacaoId },
+    body: JSON.stringify({
+      items: [{ title: descricao, quantity: 1, unit_price: +valor, currency_id: 'BRL' }],
+      payer: { email },
+      external_reference: transacaoId,
+      notification_url: notificationUrl,
+      back_urls: { success: backUrl, pending: backUrl, failure: backUrl },
+      auto_return: 'approved',
+      payment_methods: { excluded_payment_types: [{ id: 'ticket' }], installments: 12 },
+    }),
+  });
+}
+const consultarPagamento = id => mpFetch('/v1/payments/' + encodeURIComponent(id));
+// Validação de autenticidade do webhook (assinatura HMAC-SHA256 oficial).
+function assinaturaValida(req, dataId) {
+  const secret = cfg().webhookSecret;
+  if (!secret) return false;
+  const sig = String(req.headers['x-signature'] || '');
+  const partes = Object.fromEntries(sig.split(',').map(p => p.trim().split('=')));
+  const ts = partes.ts, v1 = partes.v1;
+  if (!ts || !v1 || !dataId) return false;
+  const manifest = `id:${dataId};request-id:${req.headers['x-request-id'] || ''};ts:${ts};`;
+  const esperado = crypto.createHmac('sha256', secret).update(manifest).digest('hex');
+  const a = Buffer.from(esperado), b = Buffer.from(v1);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const MAPA = { approved: 'Confirmado', pending: 'Pendente', in_process: 'Pendente', authorized: 'Pendente', rejected: 'Rejeitado', cancelled: 'Rejeitado', refunded: 'Reembolsado', charged_back: 'Reembolsado' };
+// Aplica um pagamento consultado NA API do MP à inscrição vinculada.
+// Nunca aprovar por retorno de página: só esta função, com dado da API, confirma.
+async function sincronizarPagamento(pagamentoMp) {
+  const db = await ler();
+  db.pagamentos = db.pagamentos || [];
+  const ref = pagamentoMp.external_reference || '';
+  let reg = db.pagamentos.find(p => p.id === ref) || db.pagamentos.find(p => String(p.mpPaymentId) === String(pagamentoMp.id));
+  if (!reg) return { encontrado: false };
+  const antes = reg.status;
+  reg.mpPaymentId = String(pagamentoMp.id);
+  reg.statusMp = pagamentoMp.status;
+  reg.status = MAPA[pagamentoMp.status] || 'Pendente';
+  reg.valor = pagamentoMp.transaction_amount != null ? +pagamentoMp.transaction_amount : reg.valor;
+  reg.metodo = (pagamentoMp.payment_method_id || reg.metodo || '').toLowerCase() === 'pix' ? 'Pix' : (reg.metodo || 'Cartão');
+  reg.atualizadoEm = new Date().toISOString();
+  if (reg.status === 'Confirmado' && !reg.confirmadoEm) reg.confirmadoEm = pagamentoMp.date_approved || reg.atualizadoEm;
+  const insc = (db.inscricoes || []).find(i => i.id === reg.inscricaoId);
+  if (insc) {
+    // Inscrição já confirmada não volta atrás por notificação atrasada.
+    if (!(insc.pagamento === 'Confirmado' && reg.status !== 'Confirmado')) {
+      insc.pagamento = reg.status;
+      if (reg.status === 'Confirmado') insc.pagamentoConfirmadoEm = reg.confirmadoEm;
+    }
+    insc.transacaoId = reg.id; insc.mpPaymentId = reg.mpPaymentId;
+    insc.formaPagamento = reg.metodo; insc.comprovante = 'Mercado Pago #' + reg.mpPaymentId;
+  }
+  await salvar(db);
+  return { encontrado: true, transacaoId: reg.id, status: reg.status, mudou: antes !== reg.status, inscricaoId: reg.inscricaoId, eventoId: reg.eventoId };
+}
+module.exports = { cfg, configurado, criarPix, criarPreferencia, consultarPagamento, assinaturaValida, sincronizarPagamento, MAPA };

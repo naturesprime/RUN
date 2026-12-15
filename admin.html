@@ -153,6 +153,7 @@ const MENUS=[
  ["financeiro","Financeiro","Recebido, pendente, pagamentos e comprovantes por evento"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho"],
  ["comunicacao","Comunicação","Avisos aos atletas com histórico e status de envio"],
+ ["mercadopago","Mercado Pago","Transações Pix/cartão, aprovados, pendentes, rejeitados e duplicados"],
  ["relatorios","Relatórios","Exportar dados em CSV"],
  ["config","Configurações","Dados da equipe e cópia de segurança"]];
 let tela="dashboard",editando=null;
@@ -403,6 +404,44 @@ comunicacao(){
   <p class="sub">Enquanto essas variáveis não existirem, o botão “Enviar via API” responde que a integração não está configurada e <strong>nada é marcado como enviado</strong>. O endpoint já está pronto em <code>/api/whatsapp</code> e só aceita requisições com seu login ADM.</p>
  </div>`;
 },
+async mercadopago(){
+ $("#view").innerHTML=vazio("Carregando transações do Mercado Pago…");
+ let d;
+ try{const r=await fetch("/api/mercadopago/transacoes");d=await r.json();
+  if(!r.ok)throw new Error(d.erro||"HTTP "+r.status)}
+ catch(e){$("#view").innerHTML=`<div class="aviso"><strong>Mercado Pago:</strong> ${esc(e.message)}.
+  Este módulo lê as transações do servidor e só funciona no endereço da Vercel, com seu login ADM.</div>`;return}
+ const r=d.resumo||{};
+ const cfgAviso=d.configurado?"":"<div class='aviso'><strong>Ainda não configurado:</strong> faltam as variáveis <code>MERCADOPAGO_ACCESS_TOKEN</code>, <code>MERCADOPAGO_PUBLIC_KEY</code> e <code>MERCADOPAGO_WEBHOOK_SECRET</code> no projeto da Vercel (configuração do dono, direto no ambiente seguro). Nenhuma cobrança é criada sem isso.</div>";
+ const evs=[...new Set((d.transacoes||[]).map(t=>t.evento))];
+ window._mpTransacoes=d.transacoes||[];
+ const linha=t=>`<tr><td>${esc(t.atleta)}<br><small style="color:var(--mut)">${esc(t.evento)}</small></td>
+  <td>${brl(t.valor)}</td><td>${esc(t.metodo)}</td>
+  <td><span class="badge ${t.status==="Confirmado"?"ok":t.status==="Rejeitado"?"red":"warn"}">${esc(t.status)}</span>
+  ${t.statusMp?`<br><small style="color:var(--mut)">${esc(t.statusMp)}</small>`:""}</td>
+  <td>${fdataHora(t.criadoEm)}${t.confirmadoEm?"<br>confirmado "+fdataHora(t.confirmadoEm):""}</td>
+  <td><small>${esc(t.mpPaymentId||"—")}<br>${esc(t.id)}</small></td></tr>`;
+ $("#view").innerHTML=cfgAviso+`
+ <div class="grid" style="margin-bottom:18px">
+  <div class="card red"><div class="n">${brl(r.totalRecebido)}</div><div class="l">Total recebido via Mercado Pago</div></div>
+  <div class="card"><div class="n">${r.aprovados||0}</div><div class="l">Pagamentos aprovados</div></div>
+  <div class="card"><div class="n">${r.pendentes||0}</div><div class="l">Pagamentos pendentes (${brl(r.totalPendente)})</div></div>
+  <div class="card"><div class="n">${r.rejeitados||0}</div><div class="l">Pagamentos rejeitados</div></div>
+ </div>
+ ${(d.duplicados||[]).length?`<div class="aviso"><strong>⚠️ Pagamentos duplicados detectados:</strong><br>
+  ${d.duplicados.map(x=>esc(x.tipo)+(x.atleta?" — "+esc(x.atleta)+" ("+esc(x.evento)+")":"")).join("<br>")}
+  <br>Confira no painel do Mercado Pago e estorne o excedente por lá; o sistema não estorna sozinho.</div>`:""}
+ <form id="filtros" style="margin-bottom:14px" onsubmit="return false">
+  <label>Consultar por evento<select id="mpEv" onchange="filtrarMp()">
+   <option value="">Todos os eventos</option>${evs.map(e=>`<option>${esc(e)}</option>`).join("")}</select></label>
+  <label>Consultar por atleta<input id="mpAtleta" oninput="filtrarMp()" placeholder="Nome do atleta"></label>
+ </form>
+ <h2>Histórico de transações</h2>
+ <div class="tw"><table style="min-width:860px"><tr><th>Atleta / Evento</th><th>Valor</th><th>Forma</th><th>Situação</th><th>Datas</th><th>ID Mercado Pago / Transação</th></tr>
+ <tbody id="mpCorpo">${(d.transacoes||[]).map(linha).join("")||'<tr><td colspan="6">Nenhuma transação ainda.</td></tr>'}</tbody></table></div>
+ <p class="sub">Confirmação automática só após consulta à API do Mercado Pago (webhook assinado). Retorno à página de sucesso nunca aprova pagamento.</p>`;
+ window._mpLinha=linha;
+},
 relatorios(){
  $("#view").innerHTML=`<div class="card"><h2 style="margin-top:0">Exportar CSV</h2>
  <div class="acoes">
@@ -522,6 +561,10 @@ window.enviarViaApi=async id=>{const c=(DB.comunicacoes||[]).find(x=>x.id===id);
  else{c.status="Aguardando envio";save();
   toast("Não enviado ("+ok+"/"+dest.length+"): "+(falhas[0]||"erro"))}
  VIEWS.comunicacao()};
+window.filtrarMp=()=>{const ev=document.getElementById("mpEv").value;
+ const at=document.getElementById("mpAtleta").value.toLowerCase();
+ const lista=(window._mpTransacoes||[]).filter(t=>(!ev||t.evento===ev)&&(!at||(t.atleta||"").toLowerCase().includes(at)));
+ document.getElementById("mpCorpo").innerHTML=lista.map(window._mpLinha).join("")||'<tr><td colspan="6">Nenhuma transação encontrada.</td></tr>'};
 window.exportarFinanceiro=()=>{
  const ev=DB.eventos;
  const base=DB.inscricoes.filter(i=>i.status!=="Cancelada"&&(!FIN.eventoId||i.eventoId===FIN.eventoId)&&(!FIN.situacao||i.pagamento===FIN.situacao));
