@@ -80,14 +80,15 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 "use strict";
 const $=s=>document.querySelector(s);
 const KEY="npr_admin_v1";
-let DB=JSON.parse(localStorage.getItem(KEY)||"null")||{eventos:[],inscricoes:[],config:{equipe:"Nature's Prime Run",email:"",whatsapp:""}};
+let DB=JSON.parse(localStorage.getItem(KEY)||"null")||{eventos:[],inscricoes:[],comunicacoes:[],config:{equipe:"Nature's Prime Run",email:"",whatsapp:""}};
+DB.comunicacoes=DB.comunicacoes||[];
 let ONLINE=false;
 const save=()=>{localStorage.setItem(KEY,JSON.stringify(DB));if(ONLINE)fetch("/api/dados",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(DB)}).then(r=>{if(!r.ok)toast("Erro ao salvar no servidor")}).catch(()=>toast("Sem conexão com o servidor"))};
 async function conectar(){
  try{
   const r=await fetch("/api/dados");const d=await r.json();
   if(d.publico){mostrarLogin();return}
-  DB=d;ONLINE=true;localStorage.setItem(KEY,JSON.stringify(DB));
+  DB=d;DB.comunicacoes=DB.comunicacoes||[];ONLINE=true;localStorage.setItem(KEY,JSON.stringify(DB));
   document.getElementById("avisoModo").innerHTML="<strong>Conectado:</strong> login do dono ativo e dados salvos no banco do servidor (Vercel Blob). Eventos publicados aparecem na página pública.";
   ir("dashboard");
  }catch(e){document.getElementById("avisoModo").innerHTML="<strong>Modo local (GitHub Pages):</strong> sem servidor aqui; abra o painel pelo endereço da Vercel para login e banco reais."}
@@ -118,6 +119,8 @@ function cpfValido(v){const d=soDigitos(v);if(d.length!==11||/^(\d)\1{10}$/.test
   if(((soma*10)%11)%10!==+d[t])return false}return true}
 const fdataHora=v=>{if(!v)return"—";const d=new Date(v);return isNaN(d)?fdata(String(v).slice(0,10)):d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})};
 let FILT={eventoId:"",nome:"",cpf:"",equipe:"",distancia:"",pagamento:""};
+let FIN={eventoId:"",situacao:""};
+let COM={eventoId:"",tipo:"aviso",publico:"todos",texto:""};
 function normalizarInscricoes(){let mudou=false;let prox=DB.inscricoes.reduce((m,i)=>Math.max(m,+i.numero||0),0);
  const vistos=new Set();
  DB.inscricoes=DB.inscricoes.filter(i=>{if(vistos.has(i.id))return false;vistos.add(i.id);return true});
@@ -147,9 +150,9 @@ const MENUS=[
  ["inscricoes","Gerenciar inscrições","Atletas inscritos por evento, pagamentos e exportações"],
  ["atletas","Lista de atletas","Atletas a partir das inscrições"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento"],
- ["financeiro","Financeiro","Pagamentos pendentes e confirmados"],
+ ["financeiro","Financeiro","Recebido, pendente, pagamentos e comprovantes por evento"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho"],
- ["comunicacao","Comunicação","Mensagens prontas para os atletas"],
+ ["comunicacao","Comunicação","Avisos aos atletas com histórico e status de envio"],
  ["relatorios","Relatórios","Exportar dados em CSV"],
  ["config","Configurações","Dados da equipe e cópia de segurança"]];
 let tela="dashboard",editando=null;
@@ -264,6 +267,8 @@ inscricoes(){
   <label>Tamanho da camiseta<select name="camiseta"><option>P</option><option selected>M</option><option>G</option><option>GG</option><option>XG</option></select></label>
   <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0"></label>
   <label>Situação do pagamento<select name="pagamento"><option>Pendente</option><option>Confirmado</option></select></label>
+  <label>Forma de pagamento<select name="formaPagamento"><option value="">Não informado</option><option>Pix</option><option>Cartão</option><option>Dinheiro</option><option>Transferência</option><option>Outro</option></select></label>
+  <label>Comprovante (link ou referência)<input name="comprovante" placeholder="Link do comprovante ou nº da transação"></label>
   <label>&nbsp;<button class="btn" type="submit">Registrar inscrição</button></label>
  </form>`;
  $("#finsc").onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
@@ -274,7 +279,7 @@ inscricoes(){
   const evento=DB.eventos.find(x=>x.id===d.eventoId);
   if(evento&&(+evento.vagas||0)>0&&vagasRestantes(evento)<=0){toast("Evento esgotado — sem vagas restantes");return}
   const numero=DB.inscricoes.reduce((m,i)=>Math.max(m,+i.numero||0),0)+1;
-  DB.inscricoes.push({id:uid(),numero,...d,valor:+d.valor||0,status:"Ativa",criadoEm:new Date().toISOString()});
+  DB.inscricoes.push({id:uid(),numero,...d,valor:+d.valor||0,status:"Ativa",criadoEm:new Date().toISOString(),pagamentoConfirmadoEm:d.pagamento==="Confirmado"?new Date().toISOString():""});
   FILT.eventoId=d.eventoId;save();toast("Inscrição nº "+numero+" registrada");VIEWS.inscricoes()};
 },
 atletas(){
@@ -291,14 +296,44 @@ vagas(){
  :vazio("Nenhum evento cadastrado ainda.");
 },
 financeiro(){
- const ins=DB.inscricoes.filter(i=>i.status!=="Cancelada");
- const conf=ins.filter(i=>i.pagamento==="Confirmado"),pend=ins.filter(i=>i.pagamento!=="Confirmado");
- $("#view").innerHTML=`<div class="grid">
-  <div class="card red"><div class="n">${brl(conf.reduce((s,i)=>s+(+i.valor||0),0))}</div><div class="l">Confirmado (${conf.length})</div></div>
-  <div class="card"><div class="n">${brl(pend.reduce((s,i)=>s+(+i.valor||0),0))}</div><div class="l">Pendente (${pend.length})</div></div></div>
- ${ins.length?`<h2>Lançamentos</h2><div class="tw"><table><tr><th>Atleta</th><th>Evento</th><th>Valor</th><th>Situação</th></tr>
- ${ins.map(i=>{const e=DB.eventos.find(x=>x.id===i.eventoId);return`<tr><td>${esc(i.nome)}</td><td>${esc(e?e.nome:"—")}</td><td>${brl(i.valor)}</td><td>${esc(i.pagamento)}</td></tr>`}).join("")}</table></div>`
- :`<p></p>`+vazio("Nenhum lançamento ainda.")}`;
+ normalizarInscricoes();
+ const ev=DB.eventos;
+ const base=DB.inscricoes.filter(i=>i.status!=="Cancelada"&&(!FIN.eventoId||i.eventoId===FIN.eventoId));
+ const conf=base.filter(i=>i.pagamento==="Confirmado"),pend=base.filter(i=>i.pagamento!=="Confirmado");
+ const lista=base.filter(i=>!FIN.situacao||i.pagamento===FIN.situacao)
+  .sort((a,b)=>String(b.pagamentoConfirmadoEm||b.criadoEm||"").localeCompare(String(a.pagamentoConfirmadoEm||a.criadoEm||"")));
+ const comp=i=>{const c=(i.comprovante||"").trim();if(!c)return"—";
+  return /^https?:\/\//i.test(c)?`<a href="${esc(c)}" target="_blank" rel="noopener">Ver comprovante</a>`:esc(c)};
+ $("#view").innerHTML=`
+ <form id="filtros" style="margin-bottom:14px" onsubmit="return false">
+  <label>Evento<select onchange="FIN.eventoId=this.value;VIEWS.financeiro()">
+   <option value="">Todos os eventos</option>
+   ${ev.map(e=>`<option value="${e.id}" ${FIN.eventoId===e.id?"selected":""}>${esc(e.nome)} — ${fdata(e.data)}</option>`).join("")}</select></label>
+  <label>Situação<select onchange="FIN.situacao=this.value;VIEWS.financeiro()">
+   <option value="">Todas</option>
+   <option ${FIN.situacao==="Confirmado"?"selected":""}>Confirmado</option>
+   <option ${FIN.situacao==="Pendente"?"selected":""}>Pendente</option></select></label>
+ </form>
+ <div class="grid" style="margin-bottom:18px">
+  <div class="card"><div class="n">${base.length}</div><div class="l">Total de inscrições${FIN.eventoId?" no evento":""}</div></div>
+  <div class="card red"><div class="n">${brl(conf.reduce((s,i)=>s+(+i.valor||0),0))}</div><div class="l">Total recebido (${conf.length} pagas)</div></div>
+  <div class="card"><div class="n">${brl(pend.reduce((s,i)=>s+(+i.valor||0),0))}</div><div class="l">Total pendente (${pend.length} inscrições)</div></div>
+ </div>
+ <div class="acoes noprint" style="margin-bottom:14px">
+  <button class="btn ghost sm" onclick="exportarFinanceiro()">Exportar relatório financeiro (Excel)</button>
+  <button class="btn ghost sm" onclick="imprimirInscricoes()">Imprimir / PDF</button>
+  <span class="sub" style="margin:0">Valores calculados das inscrições reais registradas neste painel — nada é estimado.</span>
+ </div>
+ <h2>Relação de pagamentos</h2>
+ ${lista.length?`<div class="tw"><table style="min-width:900px"><tr>
+  <th>Nº</th><th>Atleta</th><th>Evento</th><th>Valor</th><th>Situação</th><th>Forma de pagamento</th><th>Data de confirmação</th><th>Comprovante</th></tr>
+ ${lista.map(i=>{const e=ev.find(x=>x.id===i.eventoId);return`<tr>
+  <td>${i.numero}</td><td>${esc(i.nome)}</td><td>${esc(e?e.nome:"—")}</td><td>${brl(i.valor)}</td>
+  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":"warn"}">${esc(i.pagamento)}</span></td>
+  <td>${esc(i.formaPagamento||"Não informado")}</td>
+  <td>${i.pagamentoConfirmadoEm?fdataHora(i.pagamentoConfirmadoEm):"—"}</td>
+  <td>${comp(i)}</td></tr>`}).join("")}</table></div>`
+ :vazio(base.length?"Nenhum pagamento com essa situação.":"Nenhuma inscrição registrada ainda — o financeiro nasce das inscrições reais do painel.")}`;
 },
 kits(){
  const tam=["P","M","G","GG","XG"];
@@ -309,12 +344,64 @@ kits(){
  :vazio("Nenhum evento cadastrado ainda.");
 },
 comunicacao(){
- const prox=DB.eventos.filter(e=>e.status!=="Cancelado").sort((a,b)=>a.data<b.data?-1:1)[0];
- const texto=prox?`🏃 ${prox.nome}\n📅 ${fdata(prox.data)}${prox.horario?" às "+prox.horario:""}\n📍 ${prox.local||""} ${prox.cidade||""}\n📏 ${(prox.distancias||[]).join(", ")}\n💰 Inscrição: ${brl(prox.valor)}\nBora, equipe Nature's Prime Run!`:"Cadastre um evento para gerar a mensagem de chamada.";
- $("#view").innerHTML=`<div class="card"><h2 style="margin-top:0">Mensagem de chamada (próximo evento)</h2>
- <textarea id="msg" readonly>${esc(texto)}</textarea>
- <p><button class="btn" onclick="navigator.clipboard.writeText(document.getElementById('msg').value);toast('Mensagem copiada')">Copiar mensagem</button></p>
- <p class="sub">Envio automático por WhatsApp/e-mail entra na etapa 2 (login e banco reais). Por enquanto, copie e cole no grupo.</p></div>`;
+ normalizarInscricoes();DB.comunicacoes=DB.comunicacoes||[];
+ const ev=DB.eventos.filter(e=>e.status!=="Cancelado").slice().sort((a,b)=>a.data<b.data?-1:1);
+ if(!COM.eventoId&&ev.length)COM.eventoId=ev[0].id;
+ const e=ev.find(x=>x.id===COM.eventoId);
+ const TIPOS=[["aviso","Avisar atletas inscritos"],["lembrete","Lembrete de pagamento"],
+  ["horario","Alteração de horário"],["local","Alteração de local"],
+  ["kits","Orientações para retirada de kits"],["geral","Comunicado geral do evento"]];
+ const dest=e?inscritosDe(e.id).filter(i=>i.status!=="Cancelada"&&
+   (COM.publico==="todos"||(COM.publico==="pendentes"?i.pagamento!=="Confirmado":i.pagamento==="Confirmado"))):[];
+ const comTel=dest.filter(i=>soDigitos(i.telefone).length>=10);
+ const hist=DB.comunicacoes.filter(c=>!COM.eventoId||c.eventoId===COM.eventoId)
+  .slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm)));
+ const stBadge=st=>`<span class="badge ${st==="Enviada"?"ok":st==="Aguardando envio"?"warn":"red"}">${esc(st)}</span>`;
+ $("#view").innerHTML=`
+ <div class="aviso"><strong>Sem simulação de envio:</strong> aqui a mensagem nasce <strong>Preparada</strong>.
+ Ela só vira <strong>Enviada</strong> quando você confirmar o envio manual (links do WhatsApp) ou quando a API oficial do WhatsApp Business estiver configurada no servidor e responder sucesso.</div>
+ <form id="fcom" onsubmit="return false">
+  <label>Evento<select onchange="COM.eventoId=this.value;COM.texto='';VIEWS.comunicacao()">
+   ${ev.length?ev.map(x=>`<option value="${x.id}" ${COM.eventoId===x.id?"selected":""}>${esc(x.nome)} — ${fdata(x.data)}</option>`).join(""):'<option value="">Nenhum evento cadastrado</option>'}</select></label>
+  <label>Tipo de comunicado<select onchange="COM.tipo=this.value;COM.texto='';VIEWS.comunicacao()">
+   ${TIPOS.map(t=>`<option value="${t[0]}" ${COM.tipo===t[0]?"selected":""}>${t[1]}</option>`).join("")}</select></label>
+  <label>Destinatários<select onchange="COM.publico=this.value;VIEWS.comunicacao()">
+   <option value="todos" ${COM.publico==="todos"?"selected":""}>Todos os inscritos ativos</option>
+   <option value="pendentes" ${COM.publico==="pendentes"?"selected":""}>Só pagamento pendente</option>
+   <option value="pagos" ${COM.publico==="pagos"?"selected":""}>Só pagamento confirmado</option></select></label>
+  <label>&nbsp;<span class="sub" style="margin:0">${dest.length} destinatário(s) · ${comTel.length} com telefone válido</span></label>
+  <label class="full">Mensagem (edite antes de preparar)
+   <textarea id="comTexto" style="min-height:150px">${esc(COM.texto||modeloMensagem(COM.tipo,e))}</textarea></label>
+ </form>
+ <div class="acoes" style="margin:14px 0">
+  <button class="btn" onclick="prepararComunicacao()" ${e?"":"disabled"}>Preparar mensagem</button>
+  <button class="btn ghost" onclick="navigator.clipboard.writeText(document.getElementById('comTexto').value);toast('Mensagem copiada')">Copiar texto</button>
+ </div>
+ <h2>Histórico de comunicações${e?" — "+esc(e.nome):""}</h2>
+ ${hist.length?hist.map(c=>`<div class="card" style="margin-bottom:12px">
+   <p style="margin:0 0 6px">${stBadge(c.status)} <strong>${esc(c.tipoRotulo||c.tipo)}</strong>
+   <span class="sub">· preparada em ${fdataHora(c.criadoEm)}${c.enviadoEm?" · enviada em "+fdataHora(c.enviadoEm):""} · ${c.destinatarios.length} destinatário(s)${c.canal?" · "+esc(c.canal):""}</span></p>
+   <pre style="white-space:pre-wrap;font:inherit;margin:8px 0">${esc(c.texto)}</pre>
+   ${c.status!=="Enviada"?`<div class="acoes">
+     ${c.destinatarios.filter(d=>soDigitos(d.telefone).length>=10).slice(0,60).map(d=>
+       `<a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/${telWhats(d.telefone)}?text=${encodeURIComponent(c.texto)}" onclick="marcarAguardando('${c.id}')">WhatsApp: ${esc(d.nome.split(" ")[0])}</a>`).join("")}
+    </div>
+    <div class="acoes" style="margin-top:10px">
+     <button class="btn sm" onclick="confirmarEnvioManual('${c.id}')">Confirmar que enviei manualmente</button>
+     <button class="btn ghost sm" onclick="enviarViaApi('${c.id}')">Enviar via API WhatsApp Business</button>
+     <button class="btn ghost sm" onclick="excluirComunicacao('${c.id}')">Excluir do histórico</button>
+    </div>`:""}
+  </div>`).join(""):vazio("Nenhuma comunicação preparada para este evento ainda.")}
+ <h2>WhatsApp Business (API oficial)</h2>
+ <div class="card">
+  <p style="margin-top:0">O envio automático usa a <strong>API oficial do WhatsApp Business (Meta)</strong> e exige conta comercial verificada, número aprovado e modelos de mensagem (templates) aprovados pela Meta, além do consentimento dos atletas.</p>
+  <p>As credenciais ficam <strong>somente no servidor</strong> (variáveis de ambiente do projeto na Vercel) — nunca neste navegador nem no chat:</p>
+  <ul>
+   <li><code>WHATSAPP_TOKEN</code> — token de acesso permanente da conta</li>
+   <li><code>WHATSAPP_PHONE_NUMBER_ID</code> — ID do número remetente</li>
+  </ul>
+  <p class="sub">Enquanto essas variáveis não existirem, o botão “Enviar via API” responde que a integração não está configurada e <strong>nada é marcado como enviado</strong>. O endpoint já está pronto em <code>/api/whatsapp</code> e só aceita requisições com seu login ADM.</p>
+ </div>`;
 },
 relatorios(){
  $("#view").innerHTML=`<div class="card"><h2 style="margin-top:0">Exportar CSV</h2>
@@ -386,6 +473,69 @@ function formEvento(e){
   else{DB.eventos.push({id:uid(),...dados});toast("Evento criado")}
   editando=null;save();ir("eventos")};
 }
+const telWhats=t=>{let d=soDigitos(t);if(d.length===10||d.length===11)d="55"+d;return d};
+function modeloMensagem(tipo,e){
+ if(!e)return"Cadastre um evento para gerar a mensagem.";
+ const base=`🏃 ${e.nome}\n📅 ${fdata(e.data)}${e.horario?" às "+e.horario:""}\n📍 ${e.local||""} ${e.cidade||""}`;
+ const modelos={
+ aviso:`Olá, atleta! Você está inscrito(a) na prova:\n${base}\n📏 ${(e.distancias||[]).join(", ")}\nQualquer dúvida, fale com a equipe Nature's Prime Run. Bora correr!`,
+ lembrete:`Olá, atleta! Passando para lembrar que sua inscrição na prova ${e.nome} (${fdata(e.data)}) ainda está com pagamento pendente${e.valor?" no valor de "+brl(e.valor):""}.\nGaranta sua vaga confirmando o pagamento. Se já pagou, desconsidere e envie o comprovante para a equipe. Obrigado!`,
+ horario:`⚠️ ALTERAÇÃO DE HORÁRIO — ${e.nome}\nA largada será às ${e.horario||"[novo horário]"} do dia ${fdata(e.data)}.\nChegue com antecedência. Equipe Nature's Prime Run.`,
+ local:`⚠️ ALTERAÇÃO DE LOCAL — ${e.nome}\nNovo local: ${e.local||"[novo local]"} ${e.cidade||""}${e.endereco?"\n"+e.endereco:""}${e.maps?"\nMapa: "+e.maps:""}\nEquipe Nature's Prime Run.`,
+ kits:`🎽 RETIRADA DE KITS — ${e.nome}\n${e.kits||"[informe local, datas e horários de retirada]"}\nLeve documento com foto. Equipe Nature's Prime Run.`,
+ geral:`📣 COMUNICADO — ${e.nome}\n${base}\n[escreva aqui o comunicado]\nEquipe Nature's Prime Run.`};
+ return modelos[tipo]||modelos.geral;
+}
+window.prepararComunicacao=()=>{
+ const e=DB.eventos.find(x=>x.id===COM.eventoId);if(!e)return;
+ const texto=document.getElementById("comTexto").value.trim();if(!texto){toast("Escreva a mensagem primeiro");return}
+ const dest=inscritosDe(e.id).filter(i=>i.status!=="Cancelada"&&
+  (COM.publico==="todos"||(COM.publico==="pendentes"?i.pagamento!=="Confirmado":i.pagamento==="Confirmado")));
+ const rotulos={aviso:"Aviso aos inscritos",lembrete:"Lembrete de pagamento",horario:"Alteração de horário",local:"Alteração de local",kits:"Retirada de kits",geral:"Comunicado geral"};
+ DB.comunicacoes=DB.comunicacoes||[];
+ DB.comunicacoes.push({id:uid(),eventoId:e.id,tipo:COM.tipo,tipoRotulo:rotulos[COM.tipo]||COM.tipo,
+  texto,destinatarios:dest.map(i=>({nome:i.nome,telefone:i.telefone||"",email:i.email||""})),
+  status:"Preparada",canal:"",criadoEm:new Date().toISOString(),enviadoEm:""});
+ save();toast("Mensagem preparada — ainda NÃO enviada");VIEWS.comunicacao()};
+window.marcarAguardando=id=>{const c=(DB.comunicacoes||[]).find(x=>x.id===id);
+ if(c&&c.status==="Preparada"){c.status="Aguardando envio";save();setTimeout(()=>{if(tela==="comunicacao")VIEWS.comunicacao()},600)}};
+window.confirmarEnvioManual=id=>{const c=(DB.comunicacoes||[]).find(x=>x.id===id);if(!c)return;
+ if(!confirm("Você confirma que enviou esta mensagem manualmente aos destinatários?\n\nEla será marcada como Enviada no histórico."))return;
+ c.status="Enviada";c.canal="WhatsApp manual (confirmado pelo dono)";c.enviadoEm=new Date().toISOString();
+ save();toast("Comunicação marcada como enviada");VIEWS.comunicacao()};
+window.excluirComunicacao=id=>{if(!confirm("Excluir esta comunicação do histórico?"))return;
+ DB.comunicacoes=(DB.comunicacoes||[]).filter(x=>x.id!==id);save();VIEWS.comunicacao()};
+window.enviarViaApi=async id=>{const c=(DB.comunicacoes||[]).find(x=>x.id===id);if(!c)return;
+ if(!ONLINE){toast("Envio via API só funciona no endereço da Vercel, com login");return}
+ const dest=c.destinatarios.filter(d=>soDigitos(d.telefone).length>=10);
+ if(!dest.length){toast("Nenhum destinatário com telefone válido");return}
+ if(!confirm("Enviar via API oficial do WhatsApp Business para "+dest.length+" destinatário(s)?"))return;
+ let ok=0,falhas=[];
+ for(const d of dest){
+  try{const r=await fetch("/api/whatsapp",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({telefone:telWhats(d.telefone),texto:c.texto})});
+   const j=await r.json().catch(()=>({}));
+   if(r.ok&&j.ok)ok++;else falhas.push(j.erro||("HTTP "+r.status));
+  }catch(err){falhas.push("sem conexão")}}
+ if(ok===dest.length){c.status="Enviada";c.canal="API oficial WhatsApp Business";c.enviadoEm=new Date().toISOString();save();
+  toast("Mensagem enviada via API para "+ok+" destinatário(s)")}
+ else{c.status="Aguardando envio";save();
+  toast("Não enviado ("+ok+"/"+dest.length+"): "+(falhas[0]||"erro"))}
+ VIEWS.comunicacao()};
+window.exportarFinanceiro=()=>{
+ const ev=DB.eventos;
+ const base=DB.inscricoes.filter(i=>i.status!=="Cancelada"&&(!FIN.eventoId||i.eventoId===FIN.eventoId)&&(!FIN.situacao||i.pagamento===FIN.situacao));
+ const linhas=[["Nº inscrição","Atleta","Evento","Valor","Situação","Forma de pagamento","Data de confirmação","Comprovante"],
+  ...base.map(i=>{const e=ev.find(x=>x.id===i.eventoId);
+   return[i.numero,i.nome,e?e.nome:"",i.valor,i.pagamento,i.formaPagamento||"",i.pagamentoConfirmadoEm?fdataHora(i.pagamentoConfirmadoEm):"",i.comprovante||""]})];
+ const conf=base.filter(i=>i.pagamento==="Confirmado"),pend=base.filter(i=>i.pagamento!=="Confirmado");
+ linhas.push([],["Total de inscrições",base.length],
+  ["Total recebido",conf.reduce((s,i)=>s+(+i.valor||0),0)],
+  ["Total pendente",pend.reduce((s,i)=>s+(+i.valor||0),0)]);
+ const html='<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1">'
+  +linhas.map((l,ix)=>"<tr>"+l.map(c=>`<${ix?"td":"th"}>${esc(c)}</${ix?"td":"th"}>`).join("")+"</tr>").join("")+"</table></body></html>";
+ baixar(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}),"relatorio-financeiro-natures-prime-run.xls");
+ toast("Relatório financeiro exportado")};
 window.editar=id=>{editando=id;ir("criar")};
 window.duplicar=id=>{const e=DB.eventos.find(x=>x.id===id);
  DB.eventos.push({...structuredClone(e),id:uid(),nome:e.nome+" (cópia)",status:"Rascunho"});save();toast("Evento duplicado como rascunho");VIEWS.eventos()};
@@ -405,7 +555,7 @@ window.verInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);const e=DB.eve
  ${linha("CPF",fmtCPF(i.cpf))}${linha("Telefone",i.telefone)}${linha("E-mail",i.email)}
  ${linha("Equipe",i.equipe)}${linha("Distância",i.distancia)}${linha("Categoria",i.categoria)}
  ${linha("Tamanho da camiseta",i.camiseta)}${linha("Data da inscrição",fdataHora(i.criadoEm))}
- ${linha("Valor",brl(i.valor))}${linha("Situação do pagamento",i.pagamento)}
+ ${linha("Valor",brl(i.valor))}${linha("Situação do pagamento",i.pagamento)}${linha("Forma de pagamento",i.formaPagamento)}${linha("Data de confirmação",i.pagamentoConfirmadoEm?fdataHora(i.pagamentoConfirmadoEm):"")}${linha("Comprovante",i.comprovante)}
  ${linha("Status da inscrição",i.status)}</table></div>
  <p style="text-align:right"><button class="btn ghost" onclick="document.getElementById('dlg').close()">Fechar</button></p>`;
  dlg.showModal()};
@@ -420,6 +570,8 @@ window.editarInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);const dlg=$
   <label>Distância<input name="distancia" value="${esc(i.distancia||"")}"></label>
   <label>Categoria<input name="categoria" value="${esc(i.categoria||"")}"></label>
   <label>Tamanho da camiseta<select name="camiseta">${["P","M","G","GG","XG"].map(t=>`<option ${i.camiseta===t?"selected":""}>${t}</option>`).join("")}</select></label>
+  <label>Forma de pagamento<select name="formaPagamento"><option value="">Não informado</option>${["Pix","Cartão","Dinheiro","Transferência","Outro"].map(t=>`<option ${i.formaPagamento===t?"selected":""}>${t}</option>`).join("")}</select></label>
+  <label>Comprovante (link ou referência)<input name="comprovante" value="${esc(i.comprovante||"")}"></label>
   <label>&nbsp;<span class="acoes"><button class="btn" type="submit">Salvar</button>
   <button class="btn ghost" type="button" onclick="document.getElementById('dlg').close()">Cancelar</button></span></label>
  </form>`;
@@ -450,7 +602,7 @@ window.exportar=tipo=>{
  let linhas=[];
  if(tipo==="eventos")linhas=[["Nome","Data","Cidade","Status","Vagas","Valor"],...DB.eventos.map(e=>[e.nome,e.data,e.cidade,statusAuto(e),e.vagas,e.valor])];
  if(tipo==="inscricoes")linhas=linhasInscricoes();
- if(tipo==="financeiro")linhas=[["Atleta","Valor","Situação"],...DB.inscricoes.map(i=>[i.nome,i.valor,i.pagamento])];
+ if(tipo==="financeiro")linhas=[["Nº","Atleta","Evento","Valor","Situação","Forma de pagamento","Data de confirmação","Comprovante"],...DB.inscricoes.filter(i=>i.status!=="Cancelada").map(i=>{const e=DB.eventos.find(x=>x.id===i.eventoId);return[i.numero,i.nome,e?e.nome:"",i.valor,i.pagamento,i.formaPagamento||"",i.pagamentoConfirmadoEm?fdataHora(i.pagamentoConfirmadoEm):"",i.comprovante||""]})];
  const csv=linhas.map(l=>l.map(c=>`"${String(c??"").replace(/"/g,'""')}"`).join(";")).join("\n");
  baixar(new Blob(["\ufeff"+csv],{type:"text/csv"}),tipo+".csv")};
 function baixar(blob,nome){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=nome;a.click()}
