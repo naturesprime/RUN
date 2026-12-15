@@ -51,6 +51,7 @@ textarea{min-height:90px;resize:vertical}
 dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:16px;max-width:640px;width:92vw;padding:20px}
 dialog::backdrop{background:rgba(0,0,0,.7)}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#12224a;border:1px solid var(--line);padding:12px 18px;border-radius:12px;font-weight:700;display:none;z-index:9}
+@media print{aside,.top,.sub,.aviso,#filtros,#finsc,.acoes,.noprint{display:none!important}main{max-width:none;padding:0}body{background:#fff;color:#000}table{background:#fff;border-color:#999}th,td{border-color:#bbb;color:#000;font-size:11px;padding:6px}th{color:#333}}
 @media(max-width:820px){
  aside{position:fixed;left:0;top:0;z-index:8;transform:translateX(-105%);transition:.25s}
  aside.open{transform:none;box-shadow:0 0 60px rgba(0,0,0,.7)}
@@ -109,6 +110,29 @@ const badge=s=>`<span class="badge ${s==="Inscrições abertas"||s==="Publicado"
 function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2600)}
 const inscritosDe=id=>DB.inscricoes.filter(i=>i.eventoId===id);
 const vagasRestantes=e=>Math.max(0,(+e.vagas||0)-inscritosDe(e.id).filter(i=>i.status!=="Cancelada").length);
+const soDigitos=v=>String(v||"").replace(/\D/g,"");
+const fmtCPF=v=>{const d=soDigitos(v);return d.length===11?d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,"$1.$2.$3-$4"):(v||"—")};
+const mascCPF=v=>{const d=soDigitos(v);return d.length===11?"***."+d.slice(3,6)+".***-"+d.slice(9):"—"};
+function cpfValido(v){const d=soDigitos(v);if(d.length!==11||/^(\d)\1{10}$/.test(d))return false;
+ for(const t of [9,10]){let soma=0;for(let i=0;i<t;i++)soma+=+d[i]*(t+1-i);
+  if(((soma*10)%11)%10!==+d[t])return false}return true}
+const fdataHora=v=>{if(!v)return"—";const d=new Date(v);return isNaN(d)?fdata(String(v).slice(0,10)):d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})};
+let FILT={eventoId:"",nome:"",cpf:"",equipe:"",distancia:"",pagamento:""};
+function normalizarInscricoes(){let mudou=false;let prox=DB.inscricoes.reduce((m,i)=>Math.max(m,+i.numero||0),0);
+ const vistos=new Set();
+ DB.inscricoes=DB.inscricoes.filter(i=>{if(vistos.has(i.id))return false;vistos.add(i.id);return true});
+ for(const i of DB.inscricoes){if(!i.numero){i.numero=++prox;mudou=true}
+  i.status=i.status||"Ativa";i.pagamento=i.pagamento||"Pendente";i.cpf=soDigitos(i.cpf)}
+ if(mudou)localStorage.setItem(KEY,JSON.stringify(DB));return DB.inscricoes}
+function inscricoesFiltradas(){normalizarInscricoes();
+ return DB.inscricoes.filter(i=>
+  (!FILT.eventoId||i.eventoId===FILT.eventoId)&&
+  (!FILT.nome||(i.nome||"").toLowerCase().includes(FILT.nome.toLowerCase()))&&
+  (!FILT.cpf||soDigitos(i.cpf).includes(soDigitos(FILT.cpf)))&&
+  (!FILT.equipe||(i.equipe||"").toLowerCase().includes(FILT.equipe.toLowerCase()))&&
+  (!FILT.distancia||i.distancia===FILT.distancia)&&
+  (!FILT.pagamento||i.pagamento===FILT.pagamento))
+ .sort((a,b)=>(a.numero||0)-(b.numero||0))}
 function statusAuto(e){
  if(["Rascunho","Cancelado","Finalizado","Publicado"].includes(e.status))return e.status;
  if((+e.vagas||0)>0&&vagasRestantes(e)<=0)return"Esgotado";
@@ -120,7 +144,7 @@ const MENUS=[
  ["dashboard","Dashboard","Visão geral da equipe e dos eventos"],
  ["criar","Criar evento","Cadastre um novo evento da equipe"],
  ["eventos","Gerenciar eventos","Editar, duplicar, publicar e encerrar eventos"],
- ["inscricoes","Inscrições","Inscrições registradas neste painel"],
+ ["inscricoes","Gerenciar inscrições","Atletas inscritos por evento, pagamentos e exportações"],
  ["atletas","Lista de atletas","Atletas a partir das inscrições"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento"],
  ["financeiro","Financeiro","Pagamentos pendentes e confirmados"],
@@ -172,24 +196,86 @@ eventos(){
   </div></td></tr>`).join("")}</table></div>`;
 },
 inscricoes(){
+ normalizarInscricoes();
  const ev=DB.eventos;
+ const lista=inscricoesFiltradas();
+ const base=FILT.eventoId?DB.inscricoes.filter(i=>i.eventoId===FILT.eventoId):DB.inscricoes;
+ const ativas=base.filter(i=>i.status!=="Cancelada");
+ const pagas=ativas.filter(i=>i.pagamento==="Confirmado").length;
+ const pend=ativas.filter(i=>i.pagamento!=="Confirmado").length;
+ const evSel=ev.find(e=>e.id===FILT.eventoId);
+ const restantes=evSel?vagasRestantes(evSel):ev.reduce((s,e)=>s+vagasRestantes(e),0);
+ const distancias=[...new Set([...ev.flatMap(e=>e.distancias||[]),...DB.inscricoes.map(i=>i.distancia).filter(Boolean)])];
+ const campo=(nome,rotulo,extra="")=>`<label>${rotulo}<input name="${nome}" value="${esc(FILT[nome])}" ${extra} oninput="FILT.${nome}=this.value;VIEWS.inscricoes();const el=document.querySelector('[name=${nome}]');el.focus();el.setSelectionRange(el.value.length,el.value.length)"></label>`;
  $("#view").innerHTML=`
- <form id="finsc" style="margin-bottom:18px">
-  <label>Evento<select name="eventoId" required><option value="">Selecione…</option>${ev.map(e=>`<option value="${e.id}">${esc(e.nome)}</option>`).join("")}</select></label>
-  <label>Nome do atleta<input name="nome" required></label>
-  <label>Camiseta<select name="camiseta"><option>P</option><option selected>M</option><option>G</option><option>GG</option><option>XG</option></select></label>
-  <label>Valor pago / a pagar (R$)<input name="valor" type="number" step="0.01" min="0"></label>
-  <label>Pagamento<select name="pagamento"><option>Pendente</option><option>Confirmado</option></select></label>
-  <label>&nbsp;<button class="btn" type="submit">Registrar inscrição</button></label>
+ <div class="grid" style="margin-bottom:18px">
+  <div class="card red"><div class="n">${ativas.length}</div><div class="l">Total de inscritos${evSel?" no evento":""}</div></div>
+  <div class="card"><div class="n">${pagas}</div><div class="l">Inscrições pagas</div></div>
+  <div class="card"><div class="n">${pend}</div><div class="l">Inscrições pendentes</div></div>
+  <div class="card"><div class="n">${restantes}</div><div class="l">Vagas restantes${evSel?" no evento":" (todos os eventos)"}</div></div>
+ </div>
+ <form id="filtros" style="margin-bottom:14px" onsubmit="return false">
+  <label>Evento<select name="eventoId" onchange="FILT.eventoId=this.value;VIEWS.inscricoes()">
+   <option value="">Todos os eventos</option>
+   ${ev.map(e=>`<option value="${e.id}" ${FILT.eventoId===e.id?"selected":""}>${esc(e.nome)} — ${fdata(e.data)}</option>`).join("")}</select></label>
+  ${campo("nome","Filtrar por nome")}
+  ${campo("cpf","Filtrar por CPF",'inputmode="numeric" placeholder="Somente números"')}
+  ${campo("equipe","Filtrar por equipe")}
+  <label>Distância<select name="distancia" onchange="FILT.distancia=this.value;VIEWS.inscricoes()">
+   <option value="">Todas</option>${distancias.map(d=>`<option ${FILT.distancia===d?"selected":""}>${esc(d)}</option>`).join("")}</select></label>
+  <label>Situação do pagamento<select name="pagamento" onchange="FILT.pagamento=this.value;VIEWS.inscricoes()">
+   <option value="">Todas</option><option ${FILT.pagamento==="Confirmado"?"selected":""}>Confirmado</option>
+   <option ${FILT.pagamento==="Pendente"?"selected":""}>Pendente</option></select></label>
+  <label>&nbsp;<button class="btn ghost" type="button" onclick="FILT={eventoId:'',nome:'',cpf:'',equipe:'',distancia:'',pagamento:''};VIEWS.inscricoes()">Limpar filtros</button></label>
  </form>
- ${DB.inscricoes.length?`<div class="tw"><table><tr><th>Atleta</th><th>Evento</th><th>Camiseta</th><th>Valor</th><th>Pagamento</th><th></th></tr>
- ${DB.inscricoes.map(i=>{const e=ev.find(x=>x.id===i.eventoId);return`<tr><td>${esc(i.nome)}</td><td>${esc(e?e.nome:"—")}</td><td>${esc(i.camiseta)}</td><td>${brl(i.valor)}</td>
- <td>${badge(i.pagamento==="Confirmado"?"Publicado":"Rascunho").replace(/Publicado|Rascunho/,i.pagamento)}</td>
- <td><div class="acoes">${i.pagamento!=="Confirmado"?`<button class="btn sm" onclick="confirmarPgto('${i.id}')">Confirmar pagamento</button>`:""}
- <button class="btn ghost sm" onclick="removerInsc('${i.id}')">Remover</button></div></td></tr>`}).join("")}</table></div>`
- :vazio("Nenhuma inscrição registrada neste painel ainda.")}`;
+ <div class="acoes noprint" style="margin-bottom:14px">
+  <button class="btn ghost sm" onclick="exportarInscricoesExcel()">Exportar Excel</button>
+  <button class="btn ghost sm" onclick="imprimirInscricoes()">Exportar PDF / Imprimir lista</button>
+  <span class="sub" style="margin:0">${lista.length} inscrição(ões) na lista filtrada</span>
+ </div>
+ ${lista.length?`<div class="tw"><table style="min-width:1180px"><tr>
+  <th>Nº inscrição</th><th>Nome completo</th><th>CPF</th><th>Telefone</th><th>E-mail</th><th>Equipe</th>
+  <th>Distância</th><th>Categoria</th><th>Camiseta</th><th>Data da inscrição</th><th>Pagamento</th><th>Status</th><th class="noprint">Ações</th></tr>
+ ${lista.map(i=>{const e=ev.find(x=>x.id===i.eventoId);return`<tr>
+  <td><strong>${i.numero}</strong>${e?`<br><small style="color:var(--mut)">${esc(e.nome)}</small>`:""}</td>
+  <td>${esc(i.nome)}</td><td title="CPF completo só no detalhe">${mascCPF(i.cpf)}</td>
+  <td>${esc(i.telefone||"—")}</td><td>${esc(i.email||"—")}</td><td>${esc(i.equipe||"—")}</td>
+  <td>${esc(i.distancia||"—")}</td><td>${esc(i.categoria||"—")}</td><td>${esc(i.camiseta||"—")}</td>
+  <td>${fdataHora(i.criadoEm)}</td>
+  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":"warn"}">${esc(i.pagamento)}</span></td>
+  <td><span class="badge ${i.status==="Cancelada"?"red":"ok"}">${esc(i.status)}</span></td>
+  <td class="noprint"><div class="acoes">
+   <button class="btn ghost sm" onclick="verInscricao('${i.id}')">Visualizar</button>
+   ${i.status!=="Cancelada"?`<button class="btn ghost sm" onclick="editarInscricao('${i.id}')">Editar</button>`:""}
+   ${i.status!=="Cancelada"&&i.pagamento!=="Confirmado"?`<button class="btn sm" onclick="confirmarPgto('${i.id}')">Confirmar pagamento</button>`:""}
+   ${i.status!=="Cancelada"?`<button class="btn ghost sm" onclick="cancelarInscricao('${i.id}')">Cancelar inscrição</button>`:""}
+  </div></td></tr>`}).join("")}</table></div>`
+ :vazio(DB.inscricoes.length?"Nenhuma inscrição encontrada com esses filtros.":"Nenhuma inscrição registrada neste painel ainda.")}
+ <h2 class="noprint">Registrar inscrição manualmente</h2>
+ <form id="finsc">
+  <label>Evento<select name="eventoId" required><option value="">Selecione…</option>${ev.map(e=>`<option value="${e.id}" ${FILT.eventoId===e.id?"selected":""}>${esc(e.nome)}</option>`).join("")}</select></label>
+  <label>Nome completo<input name="nome" required></label>
+  <label>CPF<input name="cpf" required inputmode="numeric" placeholder="000.000.000-00"></label>
+  <label>Telefone<input name="telefone" inputmode="tel"></label>
+  <label>E-mail<input name="email" type="email"></label>
+  <label>Equipe<input name="equipe" value="Nature's Prime Run"></label>
+  <label>Distância<select name="distancia"><option value="">Selecione…</option>${distancias.map(d=>`<option>${esc(d)}</option>`).join("")}</select></label>
+  <label>Categoria<input name="categoria" placeholder="Ex.: geral, 30–39"></label>
+  <label>Tamanho da camiseta<select name="camiseta"><option>P</option><option selected>M</option><option>G</option><option>GG</option><option>XG</option></select></label>
+  <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0"></label>
+  <label>Situação do pagamento<select name="pagamento"><option>Pendente</option><option>Confirmado</option></select></label>
+  <label>&nbsp;<button class="btn" type="submit">Registrar inscrição</button></label>
+ </form>`;
  $("#finsc").onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
-  DB.inscricoes.push({id:uid(),...d,valor:+d.valor||0,status:"Ativa"});save();toast("Inscrição registrada");VIEWS.inscricoes()};
+  d.cpf=soDigitos(d.cpf);
+  if(!cpfValido(d.cpf)){toast("CPF inválido — confira os números");return}
+  const dup=DB.inscricoes.some(i=>i.eventoId===d.eventoId&&soDigitos(i.cpf)===d.cpf&&i.status!=="Cancelada");
+  if(dup){toast("Já existe inscrição ativa com esse CPF neste evento");return}
+  const evento=DB.eventos.find(x=>x.id===d.eventoId);
+  if(evento&&(+evento.vagas||0)>0&&vagasRestantes(evento)<=0){toast("Evento esgotado — sem vagas restantes");return}
+  const numero=DB.inscricoes.reduce((m,i)=>Math.max(m,+i.numero||0),0)+1;
+  DB.inscricoes.push({id:uid(),numero,...d,valor:+d.valor||0,status:"Ativa",criadoEm:new Date().toISOString()});
+  FILT.eventoId=d.eventoId;save();toast("Inscrição nº "+numero+" registrada");VIEWS.inscricoes()};
 },
 atletas(){
  const nomes=[...new Map(DB.inscricoes.map(i=>[i.nome.toLowerCase(),i])).values()];
@@ -305,8 +391,51 @@ window.duplicar=id=>{const e=DB.eventos.find(x=>x.id===id);
  DB.eventos.push({...structuredClone(e),id:uid(),nome:e.nome+" (cópia)",status:"Rascunho"});save();toast("Evento duplicado como rascunho");VIEWS.eventos()};
 window.mudarStatus=(id,st)=>{const e=DB.eventos.find(x=>x.id===id);e.status=st;save();
  toast(st==="Cancelado"?"Evento cancelado":st==="Inscrições encerradas"?"Inscrições encerradas":"Evento publicado");VIEWS.eventos()};
-window.confirmarPgto=id=>{DB.inscricoes.find(i=>i.id===id).pagamento="Confirmado";save();VIEWS.inscricoes()};
-window.removerInsc=id=>{DB.inscricoes=DB.inscricoes.filter(i=>i.id!==id);save();VIEWS.inscricoes()};
+window.confirmarPgto=id=>{const i=DB.inscricoes.find(x=>x.id===id);if(!i)return;
+ if(!confirm("Confirmar o pagamento de "+i.nome+" ("+brl(i.valor)+")?\n\nConfirme somente após verificar o recebimento (comprovante/extrato). Esta ação não altera o Pix nem integrações."))
+  return;
+ i.pagamento="Confirmado";i.pagamentoConfirmadoEm=new Date().toISOString();save();toast("Pagamento confirmado");VIEWS.inscricoes()};
+window.cancelarInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);if(!i)return;
+ if(!confirm("Cancelar a inscrição nº "+i.numero+" de "+i.nome+"?\n\nA vaga é liberada e o registro fica no histórico como Cancelada."))return;
+ i.status="Cancelada";i.canceladoEm=new Date().toISOString();save();toast("Inscrição cancelada");VIEWS.inscricoes()};
+window.verInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);const e=DB.eventos.find(x=>x.id===i.eventoId);const dlg=$("#dlg");
+ const linha=(r,v)=>`<tr><th style="text-transform:none;letter-spacing:0">${r}</th><td>${esc(v||"—")}</td></tr>`;
+ dlg.innerHTML=`<h2 style="margin-top:0">Inscrição nº ${i.numero}</h2><div class="tw"><table>
+ ${linha("Evento",e?e.nome+" — "+fdata(e.data):"—")}${linha("Nome completo",i.nome)}
+ ${linha("CPF",fmtCPF(i.cpf))}${linha("Telefone",i.telefone)}${linha("E-mail",i.email)}
+ ${linha("Equipe",i.equipe)}${linha("Distância",i.distancia)}${linha("Categoria",i.categoria)}
+ ${linha("Tamanho da camiseta",i.camiseta)}${linha("Data da inscrição",fdataHora(i.criadoEm))}
+ ${linha("Valor",brl(i.valor))}${linha("Situação do pagamento",i.pagamento)}
+ ${linha("Status da inscrição",i.status)}</table></div>
+ <p style="text-align:right"><button class="btn ghost" onclick="document.getElementById('dlg').close()">Fechar</button></p>`;
+ dlg.showModal()};
+window.editarInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);const dlg=$("#dlg");
+ dlg.innerHTML=`<h2 style="margin-top:0">Editar inscrição nº ${i.numero}</h2>
+ <p class="sub">CPF, evento e número da inscrição não são editáveis (unicidade garantida).</p>
+ <form id="fedinsc">
+  <label class="full">Nome completo<input name="nome" required value="${esc(i.nome)}"></label>
+  <label>Telefone<input name="telefone" value="${esc(i.telefone||"")}"></label>
+  <label>E-mail<input name="email" type="email" value="${esc(i.email||"")}"></label>
+  <label>Equipe<input name="equipe" value="${esc(i.equipe||"")}"></label>
+  <label>Distância<input name="distancia" value="${esc(i.distancia||"")}"></label>
+  <label>Categoria<input name="categoria" value="${esc(i.categoria||"")}"></label>
+  <label>Tamanho da camiseta<select name="camiseta">${["P","M","G","GG","XG"].map(t=>`<option ${i.camiseta===t?"selected":""}>${t}</option>`).join("")}</select></label>
+  <label>&nbsp;<span class="acoes"><button class="btn" type="submit">Salvar</button>
+  <button class="btn ghost" type="button" onclick="document.getElementById('dlg').close()">Cancelar</button></span></label>
+ </form>`;
+ dlg.showModal();
+ dlg.querySelector("#fedinsc").onsubmit=e=>{e.preventDefault();
+  Object.assign(i,Object.fromEntries(new FormData(e.target)));save();dlg.close();
+  toast("Inscrição atualizada");VIEWS.inscricoes()}};
+function linhasInscricoes(){return[["Número da inscrição","Evento","Nome completo","CPF","Telefone","E-mail","Equipe","Distância","Categoria","Tamanho da camiseta","Data da inscrição","Situação do pagamento","Status da inscrição","Valor"],
+ ...inscricoesFiltradas().map(i=>{const e=DB.eventos.find(x=>x.id===i.eventoId);
+  return[i.numero,e?e.nome:"",i.nome,fmtCPF(i.cpf),i.telefone||"",i.email||"",i.equipe||"",i.distancia||"",i.categoria||"",i.camiseta||"",fdataHora(i.criadoEm),i.pagamento,i.status,i.valor]})]}
+window.exportarInscricoesExcel=()=>{const linhas=linhasInscricoes();
+ const html='<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1">'
+  +linhas.map((l,ix)=>"<tr>"+l.map(c=>`<${ix?"td":"th"}>${esc(c)}</${ix?"td":"th"}>`).join("")+"</tr>").join("")+"</table></body></html>";
+ baixar(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}),"inscricoes-natures-prime-run.xls");
+ toast("Excel exportado com a lista filtrada")};
+window.imprimirInscricoes=()=>{toast("Na janela de impressão, escolha “Salvar como PDF” para exportar em PDF");setTimeout(()=>window.print(),350)};
 window.prever=id=>{const e=DB.eventos.find(x=>x.id===id);const dlg=$("#dlg");
  dlg.innerHTML=`<div class="prev">${e.capa?`<img class="capa" src="${e.capa}">`:""}
  <p>${badge(statusAuto(e))}</p><h2 style="margin:6px 0">${esc(e.nome)}</h2>
@@ -320,7 +449,7 @@ window.prever=id=>{const e=DB.eventos.find(x=>x.id===id);const dlg=$("#dlg");
 window.exportar=tipo=>{
  let linhas=[];
  if(tipo==="eventos")linhas=[["Nome","Data","Cidade","Status","Vagas","Valor"],...DB.eventos.map(e=>[e.nome,e.data,e.cidade,statusAuto(e),e.vagas,e.valor])];
- if(tipo==="inscricoes")linhas=[["Atleta","Evento","Camiseta","Valor","Pagamento"],...DB.inscricoes.map(i=>[i.nome,(DB.eventos.find(e=>e.id===i.eventoId)||{}).nome||"",i.camiseta,i.valor,i.pagamento])];
+ if(tipo==="inscricoes")linhas=linhasInscricoes();
  if(tipo==="financeiro")linhas=[["Atleta","Valor","Situação"],...DB.inscricoes.map(i=>[i.nome,i.valor,i.pagamento])];
  const csv=linhas.map(l=>l.map(c=>`"${String(c??"").replace(/"/g,'""')}"`).join(";")).join("\n");
  baixar(new Blob(["\ufeff"+csv],{type:"text/csv"}),tipo+".csv")};
