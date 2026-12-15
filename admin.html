@@ -69,7 +69,7 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 <main>
  <div class="top"><button id="burger" aria-label="Menu">☰</button><h1 id="titulo">Dashboard</h1></div>
  <p class="sub" id="subtitulo"></p>
- <div class="aviso"><strong>Etapa 1 — painel no navegador:</strong> os dados ficam salvos neste aparelho (localStorage) e ainda não há login nem banco de dados reais — o GitHub Pages é estático. Login do dono e banco compartilhado entram na etapa 2, via Vercel/Firebase. Não use este painel como única cópia dos dados.</div>
+ <div class="aviso" id="avisoModo"><strong>Modo local:</strong> conectando ao servidor…</div>
  <section id="view"></section>
 </main>
 </div>
@@ -80,7 +80,26 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 const $=s=>document.querySelector(s);
 const KEY="npr_admin_v1";
 let DB=JSON.parse(localStorage.getItem(KEY)||"null")||{eventos:[],inscricoes:[],config:{equipe:"Nature's Prime Run",email:"",whatsapp:""}};
-const save=()=>localStorage.setItem(KEY,JSON.stringify(DB));
+let ONLINE=false;
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(DB));if(ONLINE)fetch("/api/dados",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(DB)}).then(r=>{if(!r.ok)toast("Erro ao salvar no servidor")}).catch(()=>toast("Sem conexão com o servidor"))};
+async function conectar(){
+ try{
+  const r=await fetch("/api/dados");const d=await r.json();
+  if(d.publico){mostrarLogin();return}
+  DB=d;ONLINE=true;localStorage.setItem(KEY,JSON.stringify(DB));
+  document.getElementById("avisoModo").innerHTML="<strong>Conectado:</strong> login do dono ativo e dados salvos no banco do servidor (Vercel Blob). Eventos publicados aparecem na página pública.";
+  ir("dashboard");
+ }catch(e){document.getElementById("avisoModo").innerHTML="<strong>Modo local (GitHub Pages):</strong> sem servidor aqui; abra o painel pelo endereço da Vercel para login e banco reais."}
+}
+function mostrarLogin(){
+ const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(3,7,18,.94);display:flex;align-items:center;justify-content:center;z-index:99";
+ o.innerHTML='<form id="flogin" style="background:#0b1226;border:1px solid #1e293b;border-radius:16px;padding:28px;width:min(92vw,360px);color:#fff"><h2 style="margin:0 0 6px">Área ADM</h2><p style="color:#94a3b8;margin:0 0 16px">Nature\'s Prime Run — acesso do dono</p><input type="password" name="senha" placeholder="Senha ADM" required style="width:100%;padding:12px;border-radius:10px;border:1px solid #334155;background:#020617;color:#fff;box-sizing:border-box"><p id="elogin" style="color:#f87171;min-height:20px"></p><button style="width:100%;padding:12px;border:0;border-radius:10px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer">Entrar</button></form>';
+ document.body.appendChild(o);
+ o.querySelector("#flogin").onsubmit=async e=>{e.preventDefault();
+  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({senha:new FormData(e.target).get("senha")})});
+  if(r.ok){o.remove();conectar()}else{const d=await r.json().catch(()=>({}));o.querySelector("#elogin").textContent=d.erro||"Não foi possível entrar"}};
+}
+conectar();
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const brl=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
