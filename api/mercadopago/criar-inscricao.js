@@ -75,8 +75,13 @@ module.exports = async (req, res) => {
       }
     } catch (e) {
       reg.status = 'Rejeitado'; reg.erro = String(e.message || e);
+      // Detalhe do Mercado Pago (sem credenciais) para diagnóstico nos logs e na resposta.
+      const causas = ((e.detalhe && e.detalhe.cause) || []).map(c => (c.code ? c.code + ': ' : '') + (c.description || '')).filter(Boolean).join('; ');
+      reg.erroDetalhe = causas || null;
+      console.error('Mercado Pago recusou cobrança', e.status || '', reg.erro, causas);
       await salvar(db);
-      return res.status(502).json({ ok: false, transacaoId, erro: 'Não foi possível gerar a cobrança no Mercado Pago. Sua inscrição ficou registrada como pendente; tente novamente ou fale com a organização.' });
+      return res.status(502).json({ ok: false, transacaoId, detalhe: reg.erro + (causas ? ' (' + causas + ')' : ''),
+        erro: 'Não foi possível gerar a cobrança no Mercado Pago. Sua inscrição ficou registrada como pendente; tente novamente ou fale com a organização.' });
     }
     await salvar(db);
     const r = respostaDe(reg); delete r.jaExistia;
