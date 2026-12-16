@@ -47,6 +47,8 @@ th{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.7p
 .btn.ghost:hover{border-color:var(--grn);color:#7ee2a8}
 .btn.sm{padding:6px 11px;font-size:12.5px;border-radius:9px}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.danger{background:linear-gradient(180deg,#f87171,#dc2626);color:#fff}
+input[type=checkbox].sel{width:17px;height:17px;accent-color:var(--grn);cursor:pointer}
 .acoes{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 form{display:grid;grid-template-columns:1fr 1fr;gap:15px}
 label{display:grid;gap:7px;font-size:13px;color:var(--mut);font-weight:600}
@@ -104,14 +106,14 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(3px)}
 const $=s=>document.querySelector(s);
 const KEY="npr_admin_v1";
 let DB=JSON.parse(localStorage.getItem(KEY)||"null")||{eventos:[],inscricoes:[],comunicacoes:[],config:{equipe:"Nature's Prime Run",email:"",whatsapp:""}};
-DB.comunicacoes=DB.comunicacoes||[];
+DB.comunicacoes=DB.comunicacoes||[];DB.auditoria=DB.auditoria||[];
 let ONLINE=false;
 const save=()=>{localStorage.setItem(KEY,JSON.stringify(DB));if(ONLINE)fetch("/api/dados",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(DB)}).then(r=>{if(!r.ok)toast("Erro ao salvar no servidor")}).catch(()=>toast("Sem conexão com o servidor"))};
 async function conectar(){
  try{
   const r=await fetch("/api/dados");const d=await r.json();
   if(d.publico){mostrarLogin();return}
-  DB=d;DB.comunicacoes=DB.comunicacoes||[];ONLINE=true;localStorage.setItem(KEY,JSON.stringify(DB));
+  DB=d;DB.comunicacoes=DB.comunicacoes||[];DB.auditoria=DB.auditoria||[];ONLINE=true;localStorage.setItem(KEY,JSON.stringify(DB));
   document.getElementById("avisoModo").innerHTML="<strong>Conectado:</strong> login do dono ativo e dados salvos no banco do servidor (Vercel Blob). Eventos publicados aparecem na página pública.";
   ir("dashboard");
  }catch(e){document.getElementById("avisoModo").innerHTML="<strong>Modo local (GitHub Pages):</strong> sem servidor aqui; abra o painel pelo endereço da Vercel para login e banco reais."}
@@ -143,6 +145,7 @@ function cpfValido(v){const d=soDigitos(v);if(d.length!==11||/^(\d)\1{10}$/.test
 const fdataHora=v=>{if(!v)return"—";const d=new Date(v);return isNaN(d)?fdata(String(v).slice(0,10)):d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})};
 let FILT={eventoId:"",nome:"",cpf:"",equipe:"",distancia:"",pagamento:""};
 let FIN={eventoId:"",situacao:""};
+let SEL=new Set();
 let COM={eventoId:"",tipo:"aviso",publico:"todos",texto:""};
 function normalizarInscricoes(){let mudou=false;let prox=DB.inscricoes.reduce((m,i)=>Math.max(m,+i.numero||0),0);
  const vistos=new Set();
@@ -310,24 +313,28 @@ inscricoes(){
    <option value="">Todas</option>${distancias.map(d=>`<option ${FILT.distancia===d?"selected":""}>${esc(d)}</option>`).join("")}</select></label>
   <label>Situação do pagamento<select name="pagamento" onchange="FILT.pagamento=this.value;VIEWS.inscricoes()">
    <option value="">Todas</option><option ${FILT.pagamento==="Confirmado"?"selected":""}>Confirmado</option>
-   <option ${FILT.pagamento==="Pendente"?"selected":""}>Pendente</option></select></label>
-  <label>&nbsp;<button class="btn ghost" type="button" onclick="FILT={eventoId:'',nome:'',cpf:'',equipe:'',distancia:'',pagamento:''};VIEWS.inscricoes()">Limpar filtros</button></label>
+   <option ${FILT.pagamento==="Pendente"?"selected":""}>Pendente</option>
+   <option ${FILT.pagamento==="Cancelado"?"selected":""}>Cancelado</option></select></label>
+  <label>&nbsp;<button class="btn ghost" type="button" onclick="FILT={eventoId:'',nome:'',cpf:'',equipe:'',distancia:'',pagamento:''};SEL.clear();VIEWS.inscricoes()">Limpar filtros</button></label>
  </form>
  <div class="acoes noprint" style="margin-bottom:14px">
   <button class="btn ghost sm" onclick="exportarInscricoesExcel()">Exportar Excel</button>
   <button class="btn ghost sm" onclick="imprimirInscricoes()">Exportar PDF / Imprimir lista</button>
+  <button class="btn danger sm" id="btnCancSel" ${SEL.size?"":"disabled"} onclick="cancelarSelecionadas()">Cancelar selecionadas (${SEL.size})</button>
   <span class="sub" style="margin:0">${lista.length} inscrição(ões) na lista filtrada</span>
  </div>
  ${lista.length?`<div class="tw"><table style="min-width:1180px"><tr>
+  <th class="noprint" title="Selecionar todas as inscrições ativas do filtro"><input type="checkbox" class="sel" ${lista.filter(i=>i.status!=="Cancelada").length&&lista.filter(i=>i.status!=="Cancelada").every(i=>SEL.has(i.id))?"checked":""} onchange="selecionarTodas(this.checked)"></th>
   <th>Nº inscrição</th><th>Nome completo</th><th>CPF</th><th>Telefone</th><th>E-mail</th><th>Equipe</th>
   <th>Distância</th><th>Categoria</th><th>Camiseta</th><th>Data da inscrição</th><th>Pagamento</th><th>Status</th><th class="noprint">Ações</th></tr>
  ${lista.map(i=>{const e=ev.find(x=>x.id===i.eventoId);return`<tr>
+  <td class="noprint">${i.status!=="Cancelada"?`<input type="checkbox" class="sel" ${SEL.has(i.id)?"checked":""} onchange="alternarSelecao('${i.id}',this.checked)">`:""}</td>
   <td><strong>${i.numero}</strong>${e?`<br><small style="color:var(--mut)">${esc(e.nome)}</small>`:""}</td>
   <td>${esc(i.nome)}</td><td title="CPF completo só no detalhe">${mascCPF(i.cpf)}</td>
   <td>${esc(i.telefone||"—")}</td><td>${esc(i.email||"—")}</td><td>${esc(i.equipe||"—")}</td>
   <td>${esc(i.distancia||"—")}</td><td>${esc(i.categoria||"—")}</td><td>${esc(i.camiseta||"—")}</td>
   <td>${fdataHora(i.criadoEm)}</td>
-  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":"warn"}">${esc(i.pagamento)}</span></td>
+  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":i.pagamento==="Cancelado"?"red":"warn"}">${esc(i.pagamento)}</span></td>
   <td><span class="badge ${i.status==="Cancelada"?"red":"ok"}">${esc(i.status)}</span></td>
   <td class="noprint"><div class="acoes">
    <button class="btn ghost sm" onclick="verInscricao('${i.id}')">Visualizar</button>
@@ -411,7 +418,7 @@ financeiro(){
   <th>Nº</th><th>Atleta</th><th>Evento</th><th>Valor</th><th>Situação</th><th>Forma de pagamento</th><th>Data de confirmação</th><th>Comprovante</th></tr>
  ${lista.map(i=>{const e=ev.find(x=>x.id===i.eventoId);return`<tr>
   <td>${i.numero}</td><td>${esc(i.nome)}</td><td>${esc(e?e.nome:"—")}</td><td>${brl(i.valor)}</td>
-  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":"warn"}">${esc(i.pagamento)}</span></td>
+  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":i.pagamento==="Cancelado"?"red":"warn"}">${esc(i.pagamento)}</span></td>
   <td>${esc(i.formaPagamento||"Não informado")}</td>
   <td>${i.pagamentoConfirmadoEm?fdataHora(i.pagamentoConfirmadoEm):"—"}</td>
   <td>${comp(i)}</td></tr>`}).join("")}</table></div>`
@@ -529,7 +536,7 @@ comprovantes(){
  $("#view").innerHTML=lista.length?`<div class="tw"><table><tr><th>Nº</th><th>Atleta</th><th>Evento</th><th>Valor</th><th>Situação</th><th>Comprovante</th></tr>
  ${lista.map(i=>{const e=DB.eventos.find(x=>x.id===i.eventoId);const c=i.comprovante.trim();
   return`<tr><td>${i.numero}</td><td>${esc(i.nome)}</td><td>${esc(e?e.nome:"—")}</td><td>${brl(i.valor)}</td>
-  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":"warn"}">${esc(i.pagamento)}</span></td>
+  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":i.pagamento==="Cancelado"?"red":"warn"}">${esc(i.pagamento)}</span></td>
   <td>${/^https?:\/\//i.test(c)?`<a href="${esc(c)}" target="_blank" rel="noopener">Abrir comprovante</a>`:esc(c)}</td></tr>`}).join("")}</table></div>`
  :vazio("Nenhum comprovante registrado ainda. Comprovantes informados nas inscrições aparecem aqui.");
 },
@@ -703,9 +710,45 @@ window.confirmarPgto=id=>{const i=DB.inscricoes.find(x=>x.id===id);if(!i)return;
  if(!confirm("Confirmar o pagamento de "+i.nome+" ("+brl(i.valor)+")?\n\nConfirme somente após verificar o recebimento (comprovante/extrato). Esta ação não altera o Pix nem integrações."))
   return;
  i.pagamento="Confirmado";i.pagamentoConfirmadoEm=new Date().toISOString();save();toast("Pagamento confirmado");VIEWS.inscricoes()};
-window.cancelarInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);if(!i)return;
- if(!confirm("Cancelar a inscrição nº "+i.numero+" de "+i.nome+"?\n\nA vaga é liberada e o registro fica no histórico como Cancelada."))return;
- i.status="Cancelada";i.canceladoEm=new Date().toISOString();save();toast("Inscrição cancelada");VIEWS.inscricoes()};
+window.alternarSelecao=(id,on)=>{on?SEL.add(id):SEL.delete(id);
+ const b=$("#btnCancSel");if(b){b.disabled=!SEL.size;b.textContent="Cancelar selecionadas ("+SEL.size+")"}};
+window.selecionarTodas=on=>{inscricoesFiltradas().filter(i=>i.status!=="Cancelada")
+ .forEach(i=>on?SEL.add(i.id):SEL.delete(i.id));VIEWS.inscricoes()};
+window.cancelarSelecionadas=()=>abrirCancelamento([...SEL]);
+window.cancelarInscricao=id=>abrirCancelamento([id]);
+window.abrirCancelamento=ids=>{
+ const alvos=ids.map(id=>DB.inscricoes.find(x=>x.id===id)).filter(i=>i&&i.status!=="Cancelada");
+ if(!alvos.length){toast("Nenhuma inscrição ativa selecionada");return}
+ const pagas=alvos.filter(i=>i.pagamento==="Confirmado");
+ const dlg=$("#dlg");
+ dlg.innerHTML=`<h2 style="margin-top:0">Cancelar ${alvos.length} inscrição(ões)?</h2>
+ <p class="sub">A vaga de cada atleta é liberada e o registro fica no histórico como Cancelada (nada é apagado). O financeiro e a Área do Atleta refletem o cancelamento.</p>
+ <div class="tw" style="max-height:240px;overflow:auto"><table><tr><th>Nº</th><th>Atleta</th><th>Evento</th><th>Valor</th><th>Pagamento</th></tr>
+ ${alvos.map(i=>{const e=DB.eventos.find(x=>x.id===i.eventoId);return`<tr><td>${i.numero}</td><td>${esc(i.nome)}</td><td>${esc(e?e.nome:"—")}</td><td>${brl(i.valor)}</td><td><span class="badge ${i.pagamento==="Confirmado"?"ok":"warn"}">${esc(i.pagamento)}</span></td></tr>`}).join("")}
+ </table></div>
+ ${pagas.length?`<p style="color:#f3d9a4"><strong>Atenção:</strong> ${pagas.length} inscrição(ões) com pagamento já confirmado. O cancelamento NÃO estorna automaticamente — o reembolso no Mercado Pago precisa ser feito manualmente por você.</p>`:""}
+ <form id="fcanc"><label class="full">Motivo do cancelamento (opcional)<textarea name="motivo" rows="2" placeholder="Ex.: atleta pediu desistência pelo WhatsApp"></textarea></label>
+ <p style="text-align:right" class="acoes"><button class="btn ghost" type="button" onclick="document.getElementById('dlg').close()">Voltar</button>
+ <button class="btn danger" type="submit">Cancelar ${alvos.length} inscrição(ões)</button></p></form>`;
+ dlg.showModal();
+ dlg.querySelector("#fcanc").onsubmit=e=>{e.preventDefault();
+  const motivo=(new FormData(e.target).get("motivo")||"").trim();
+  const agora=new Date().toISOString();
+  DB.auditoria=DB.auditoria||[];
+  for(const i of alvos){
+   DB.auditoria.push({id:uid(),tipo:"cancelamento_inscricao",inscricaoId:i.id,numero:i.numero,
+    nome:i.nome,eventoId:i.eventoId,motivo:motivo||"",por:"ADM",em:agora,
+    pagamentoAnterior:i.pagamento,valor:i.valor});
+   i.status="Cancelada";i.canceladoEm=agora;i.motivoCancelamento=motivo;
+   i.pagamentoAnterior=i.pagamento;i.pagamento="Cancelado";
+   (DB.pagamentos||[]).filter(p=>p.inscricaoId===i.id&&p.status!=="Cancelado")
+    .forEach(p=>{p.statusAnterior=p.status;p.status="Cancelado";p.canceladoEm=agora});
+   SEL.delete(i.id);
+  }
+  save();dlg.close();
+  toast(alvos.length===1?"Inscrição cancelada":alvos.length+" inscrições canceladas");
+  VIEWS.inscricoes()}};
+
 window.verInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);const e=DB.eventos.find(x=>x.id===i.eventoId);const dlg=$("#dlg");
  const linha=(r,v)=>`<tr><th style="text-transform:none;letter-spacing:0">${r}</th><td>${esc(v||"—")}</td></tr>`;
  dlg.innerHTML=`<h2 style="margin-top:0">Inscrição nº ${i.numero}</h2><div class="tw"><table>
@@ -714,7 +757,8 @@ window.verInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);const e=DB.eve
  ${linha("Equipe",i.equipe)}${linha("Distância",i.distancia)}${linha("Categoria",i.categoria)}
  ${linha("Tamanho da camiseta",i.camiseta)}${linha("Data da inscrição",fdataHora(i.criadoEm))}
  ${linha("Valor",brl(i.valor))}${linha("Situação do pagamento",i.pagamento)}${linha("Forma de pagamento",i.formaPagamento)}${linha("Data de confirmação",i.pagamentoConfirmadoEm?fdataHora(i.pagamentoConfirmadoEm):"")}${linha("Comprovante",i.comprovante)}
- ${linha("Status da inscrição",i.status)}</table></div>
+ ${linha("Status da inscrição",i.status)}
+ ${i.status==="Cancelada"?linha("Cancelada em",fdataHora(i.canceladoEm))+linha("Motivo do cancelamento",i.motivoCancelamento||"Não informado"):""}</table></div>
  <p style="text-align:right"><button class="btn ghost" onclick="document.getElementById('dlg').close()">Fechar</button></p>`;
  dlg.showModal()};
 window.editarInscricao=id=>{const i=DB.inscricoes.find(x=>x.id===id);const dlg=$("#dlg");

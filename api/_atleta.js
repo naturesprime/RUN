@@ -166,7 +166,8 @@ function inscricaoResumo(db, i) {
     distancia: i.distancia || '', categoria: i.categoria || '', camiseta: i.camiseta || '',
     valor: i.valor, status: i.status, pagamento: i.pagamento,
     formaPagamento: i.formaPagamento || '', kitRetirada: ev.kits || '',
-    criadoEm: i.criadoEm || null
+    criadoEm: i.criadoEm || null,
+    canceladoEm: i.canceladoEm || null, motivoCancelamento: i.motivoCancelamento || ''
   };
 }
 

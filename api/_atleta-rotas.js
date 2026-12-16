@@ -162,7 +162,7 @@ const pagamentos = A.comAtleta(async (req, res, db, atleta) => {
         numeroInscricao: insc.numero, valor: p.valor, metodo: p.metodo,
         status: p.status, vencimento: p.expiraEm || null,
         criadoEm: p.criadoEm || null, pagoEm: p.confirmadoEm || null,
-        comprovante: p.status === 'Confirmado' && p.mpPaymentId ? 'Mercado Pago nº ' + p.mpPaymentId : null,
+        comprovante: (p.status === 'Confirmado' || p.status === 'Cancelado') && p.mpPaymentId ? 'Mercado Pago nº ' + p.mpPaymentId : null,
         linkPagamento: pendente ? (p.checkoutUrl || null) : null,
         pixCopiaCola: pendente ? (p.pixCopiaCola || null) : null
       };
