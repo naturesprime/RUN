@@ -2,7 +2,7 @@
 // NPR_DADOS_FILE: apenas para testes locais (arquivo JSON), nunca em produção.
 const fs = require('fs');
 const NOME = 'npr-dados.json';
-const vazio = () => ({ eventos: [], inscricoes: [], comunicacoes: [], pagamentos: [], config: { equipe: "Nature's Prime Run", email: '', whatsapp: '' } });
+const vazio = () => ({ eventos: [], inscricoes: [], comunicacoes: [], pagamentos: [], atletas: [], sessoesAtleta: [], tentativasLogin: {}, config: { equipe: "Nature's Prime Run", email: '', whatsapp: '' } });
 async function ler() {
   if (process.env.NPR_DADOS_FILE) {
     try { return { ...vazio(), ...JSON.parse(fs.readFileSync(process.env.NPR_DADOS_FILE, 'utf8')) }; }

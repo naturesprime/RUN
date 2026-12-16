@@ -1,1 +1,1 @@
-{"name":"natures-prime-run-site","private":true,"dependencies":{"@vercel/blob":"^1.0.0"}}
+{"dependencies":{"@vercel/blob":"^1.0.0","qrcode":"^1.5.4"},"name":"natures-prime-run-site","private":true}

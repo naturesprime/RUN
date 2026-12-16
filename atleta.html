@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Área do Atleta — Nature's Prime Run</title>
+<style>
+:root{--bg:#0a0a0c;--panel:#141419;--panel2:#1b1b22;--line:#2a2a33;--txt:#f4f4f6;--mut:#a7a7b3;--red:#e10600;--red2:#ff2a1f;--green:#1da34b;--amber:#f59e0b}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(900px 420px at 80% -10%,rgba(225,6,0,.22),transparent 60%),var(--bg);color:var(--txt);min-height:100vh}
+a{color:#fff}.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 56px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.logo{font-weight:900;letter-spacing:.04em;font-size:19px}.logo em{color:var(--red2);font-style:normal}
+.top .sp{flex:1}.btn{display:inline-block;padding:12px 20px;border:0;border-radius:12px;background:var(--red);color:#fff;font-weight:800;font-size:15px;cursor:pointer;text-decoration:none;text-align:center}
+.btn:hover{background:var(--red2)}.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}.btn.sm{padding:8px 14px;font-size:13px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;margin-top:18px}
+h1{font-size:26px;margin:14px 0 4px}h2{font-size:19px;margin:0 0 14px}.sub{color:var(--mut)}.erro{color:#ff6b63;font-weight:650;min-height:20px}.ok{color:#4ade80;font-weight:650}
+label{display:grid;gap:6px;font-size:13px;font-weight:650;color:var(--mut);margin-bottom:12px}
+input,select{padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--txt);font:inherit;width:100%}
+input:disabled{opacity:.55}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.tabs{display:flex;gap:8px;margin:16px 0}.tabs button{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--mut);font-weight:800;cursor:pointer}
+.tabs button.on{background:var(--red);border-color:var(--red);color:#fff}
+.layout{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:start}@media(max-width:760px){.layout{grid-template-columns:1fr}}
+.menu{display:grid;gap:6px;margin-top:18px}@media(max-width:760px){.menu{grid-auto-flow:column;overflow-x:auto;padding-bottom:6px}}
+.menu button{white-space:nowrap;text-align:left;padding:12px 16px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--mut);font-weight:750;font-size:15px;cursor:pointer}
+.menu button.on{background:var(--panel);border-color:var(--line);color:#fff;box-shadow:inset 3px 0 0 var(--red)}
+.item{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.item h3{margin:0 0 6px;font-size:16px}.meta{color:var(--mut);font-size:14px;line-height:1.55}
+.badge{display:inline-block;padding:3px 11px;border-radius:999px;font-weight:800;font-size:12.5px;background:rgba(245,158,11,.16);color:#fbbf24}
+.badge.ok{background:rgba(29,163,75,.18);color:#4ade80}.badge.red{background:rgba(225,6,0,.16);color:#ff6b63}.badge.grey{background:rgba(167,167,179,.16);color:var(--mut)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stat{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stat b{font-size:26px;display:block}.stat span{color:var(--mut);font-size:13px}
+.carteirinha{max-width:430px;margin:0 auto;background:linear-gradient(135deg,#17171e,#0d0d11 55%,rgba(225,6,0,.35));border:1px solid var(--line);border-radius:22px;padding:24px;text-align:center}
+.carteirinha .foto{width:96px;height:96px;border-radius:50%;object-fit:cover;border:3px solid var(--red);background:var(--panel2)}
+.carteirinha .iniciais{width:96px;height:96px;border-radius:50%;border:3px solid var(--red);background:var(--panel2);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:900;margin:0 auto}
+.qr{background:#fff;border-radius:14px;padding:10px;display:inline-block;margin-top:14px}.qr svg{display:block;width:200px;height:200px}
+code.copia{display:block;word-break:break-all;background:#0d0d11;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12px;margin-top:10px}
+.oculto{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="top">
+  <span class="logo">NATURE'S <em>PRIME RUN</em></span>
+  <span class="sp"></span>
+  <a class="btn ghost sm" href="https://naturesprime.github.io/RUN/">Site</a>
+  <button class="btn ghost sm oculto" id="btnSairTopo">Sair</button>
+ </div>
+ <h1>Área do Atleta</h1>
+ <p class="sub">Suas inscrições, pagamentos e carteirinha — só você vê os seus dados.</p>
+
+ <!-- LOGIN / CADASTRO -->
+ <section id="authBox">
+  <div class="tabs">
+   <button id="tabLogin" class="on" type="button">Entrar</button>
+   <button id="tabCadastro" type="button">Criar conta</button>
+  </div>
+  <div class="card" id="loginCard">
+   <form id="formLogin">
+    <label>E-mail<input name="email" type="email" required autocomplete="email"></label>
+    <label>Senha<input name="senha" type="password" required autocomplete="current-password"></label>
+    <p class="erro" id="erroLogin"></p>
+    <button class="btn" style="width:100%" type="submit">Entrar</button>
+   </form>
+  </div>
+  <div class="card oculto" id="cadastroCard">
+   <form id="formCadastro">
+    <div class="grid">
+     <label>Nome completo<input name="nome" required autocomplete="name"></label>
+     <label>CPF<input name="cpf" required inputmode="numeric" placeholder="000.000.000-00"></label>
+     <label>E-mail<input name="email" type="email" required autocomplete="email"></label>
+     <label>Senha (mín. 8 caracteres)<input name="senha" type="password" required minlength="8" autocomplete="new-password"></label>
+     <label>Telefone / WhatsApp<input name="telefone" inputmode="tel" autocomplete="tel"></label>
+     <label>Data de nascimento<input name="nascimento" type="date"></label>
+     <label>Sexo<select name="sexo"><option value="">Selecione…</option><option value="F">Feminino</option><option value="M">Masculino</option><option value="Outro">Outro</option></select></label>
+     <label>Apelido<input name="apelido"></label>
+     <label>Equipe<input name="equipe" value="Nature's Prime Run"></label>
+     <label>Tamanho da camiseta<select name="camiseta"><option>P</option><option selected>M</option><option>G</option><option>GG</option><option>XG</option></select></label>
+     <label>Cidade<input name="cidade"></label>
+     <label>Estado (UF)<input name="estado" maxlength="2" placeholder="GO"></label>
+    </div>
+    <p class="sub" style="font-size:13px">Use o mesmo CPF e e-mail das suas inscrições para elas aparecerem aqui automaticamente.</p>
+    <p class="erro" id="erroCadastro"></p>
+    <button class="btn" style="width:100%" type="submit">Criar minha conta</button>
+   </form>
+  </div>
+ </section>
+
+ <!-- ÁREA LOGADA -->
+ <section id="areaBox" class="oculto">
+  <div class="layout">
+   <nav class="menu" id="menu">
+    <button data-tela="inicio" class="on">Início</button>
+    <button data-tela="perfil">Meu perfil</button>
+    <button data-tela="inscricoes">Minhas inscrições</button>
+    <button data-tela="pagamentos">Meus pagamentos</button>
+    <button data-tela="historico">Histórico de corridas</button>
+    <button data-tela="carteirinha">Minha carteirinha</button>
+    <button data-tela="senha">Alterar senha</button>
+    <button data-tela="sair">Sair da conta</button>
+   </nav>
+   <div>
+    <div class="card tela" id="tela-inicio"><h2 id="ola">Olá!</h2><div id="inicioConteudo" class="sub">Carregando…</div></div>
+
+    <div class="card tela oculto" id="tela-perfil">
+     <h2>Meu perfil</h2>
+     <form id="formPerfil">
+      <div class="grid">
+       <label>Nome completo<input name="nome"></label>
+       <label>Apelido<input name="apelido"></label>
+       <label>CPF (não editável)<input name="cpf" disabled></label>
+       <label>E-mail (não editável)<input name="email" disabled></label>
+       <label>RG<input name="rg"></label>
+       <label>Data de nascimento<input name="nascimento" type="date"></label>
+       <label>Sexo<select name="sexo"><option value="">Selecione…</option><option value="F">Feminino</option><option value="M">Masculino</option><option value="Outro">Outro</option></select></label>
+       <label>Telefone / WhatsApp<input name="telefone" inputmode="tel"></label>
+       <label>Equipe<input name="equipe"></label>
+       <label>Tamanho da camiseta<select name="camiseta"><option>P</option><option>M</option><option>G</option><option>GG</option><option>XG</option></select></label>
+       <label>Cidade<input name="cidade"></label>
+       <label>Estado (UF)<input name="estado" maxlength="2"></label>
+      </div>
+      <label>Foto (para a carteirinha)<input type="file" id="fotoInput" accept="image/png,image/jpeg,image/webp"></label>
+      <label>Senha atual (só para alterar nome, RG ou nascimento)<input name="senhaAtual" type="password" autocomplete="current-password"></label>
+      <p class="erro" id="erroPerfil"></p><p class="ok" id="okPerfil"></p>
+      <button class="btn" type="submit">Salvar alterações</button>
+     </form>
+    </div>
+
+    <div class="card tela oculto" id="tela-inscricoes"><h2>Minhas inscrições</h2><div id="listaInscricoes" class="sub">Carregando…</div></div>
+    <div class="card tela oculto" id="tela-pagamentos"><h2>Meus pagamentos</h2><div id="listaPagamentos" class="sub">Carregando…</div></div>
+    <div class="card tela oculto" id="tela-historico"><h2>Histórico de corridas</h2><div id="listaHistorico" class="sub">Carregando…</div></div>
+
+    <div class="card tela oculto" id="tela-carteirinha">
+     <h2>Minha carteirinha</h2>
+     <div id="carteirinhaBox" class="sub">Carregando…</div>
+     <p style="text-align:center;margin-top:16px"><button class="btn ghost sm" id="btnRotacionar" type="button">Gerar novo QR Code</button></p>
+     <p class="sub" style="font-size:13px;text-align:center">O QR Code não contém seus dados pessoais. Gerar um novo invalida o anterior.</p>
+    </div>
+
+    <div class="card tela oculto" id="tela-senha">
+     <h2>Alterar senha</h2>
+     <form id="formSenha">
+      <label>Senha atual<input name="senhaAtual" type="password" required autocomplete="current-password"></label>
+      <label>Nova senha (mín. 8 caracteres)<input name="novaSenha" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label>Repita a nova senha<input name="novaSenha2" type="password" required minlength="8" autocomplete="new-password"></label>
+      <p class="erro" id="erroSenha"></p><p class="ok" id="okSenha"></p>
+      <button class="btn" type="submit">Alterar senha</button>
+     </form>
+    </div>
+   </div>
+  </div>
+ </section>
+</div>
+<script>
+"use strict";
+// A Área do Atleta roda na Vercel (APIs + cookie de sessão). No GitHub Pages
+// esta página apenas redireciona para lá.
+if (location.hostname.endsWith("github.io")) location.replace("https://natures-prime-run.vercel.app/atleta.html");
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>\"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const brl=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const dataBR=d=>d?String(d).slice(0,10).split("-").reverse().join("/"):"—";
+const dataHora=d=>d?new Date(d).toLocaleString("pt-BR"):"—";
+let atleta=null,fotoNova=undefined;
+async function api(caminho,opcoes){
+ const r=await fetch(caminho,Object.assign({headers:{"Content-Type":"application/json"}},opcoes||{}));
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(j.erro||"Algo deu errado. Tente novamente.");
+ return j;
+}
+function badgePagamento(p){
+ if(p==="Confirmado"||p==="Pago")return '<span class="badge ok">Pago</span>';
+ if(p==="Rejeitado"||p==="Cancelado")return '<span class="badge red">'+esc(p)+'</span>';
+ return '<span class="badge">'+esc(p||"Pendente")+'</span>';
+}
+function itemInscricao(i){
+ return '<div class="item"><h3>'+esc(i.evento)+'</h3><div class="meta">'
+  +'📅 '+dataBR(i.dataEvento)+(i.horario?" às "+esc(i.horario):"")
+  +((i.local||i.cidade)?" · 📍 "+esc([i.local,i.cidade].filter(Boolean).join(", ")):"")+"<br>"
+  +"Inscrição nº <strong>"+esc(i.numero??"—")+"</strong>"
+  +(i.distancia?" · "+esc(i.distancia):"")+(i.categoria?" · "+esc(i.categoria):"")
+  +(i.camiseta?" · Camiseta "+esc(i.camiseta):"")+"<br>"
+  +"Valor "+brl(i.valor)+" · Situação: "+esc(i.status)+" · Pagamento: "+badgePagamento(i.pagamento)
+  +(i.kitRetirada?"<br>🎽 Kit/retirada: "+esc(i.kitRetirada):"")
+  +"</div></div>";
+}
+async function carregarInicio(){
+ const j=await api("/api/atleta/me");atleta=j.atleta;
+ $("#ola").textContent="Olá, "+(atleta.apelido||atleta.nome.split(" ")[0])+"! 👋";
+ const r=j.resumo;
+ $("#inicioConteudo").innerHTML='<div class="stats">'
+  +'<div class="stat"><b>'+r.totalInscricoes+'</b><span>inscrições</span></div>'
+  +'<div class="stat"><b>'+r.proximas.length+'</b><span>próximas corridas</span></div>'
+  +'<div class="stat"><b>'+r.pagamentosPendentes+'</b><span>pagamentos pendentes</span></div></div>'
+  +(r.proximas.length?'<h2 style="margin-top:20px">Próximas corridas</h2>'+r.proximas.map(itemInscricao).join("")
+    :'<p style="margin-top:16px">Nenhuma corrida próxima. <a href="/inscricao.html">Ver inscrições abertas</a></p>');
+ preencherPerfil();
+}
+function preencherPerfil(){
+ if(!atleta)return;const f=$("#formPerfil");
+ for(const k of ["nome","apelido","cpf","email","rg","nascimento","sexo","telefone","equipe","camiseta","cidade","estado"])
+  if(f.elements[k])f.elements[k].value=atleta[k]||"";
+}
+async function carregarLista(tela){
+ if(tela==="inscricoes"||tela==="historico"){
+  const j=await api("/api/atleta/inscricoes"+(tela==="historico"?"?historico=1":""));
+  const box=tela==="historico"?$("#listaHistorico"):$("#listaInscricoes");
+  box.innerHTML=j.inscricoes.length?j.inscricoes.map(itemInscricao).join("")
+   :(tela==="historico"?"Nenhuma corrida realizada ainda.":"Você ainda não tem inscrições. <a href='/inscricao.html'>Inscrever-se</a>");
+ }
+ if(tela==="pagamentos"){
+  const j=await api("/api/atleta/pagamentos");
+  $("#listaPagamentos").innerHTML=j.pagamentos.length?j.pagamentos.map(p=>
+   '<div class="item"><h3>'+esc(p.evento)+'</h3><div class="meta">'
+   +"Inscrição nº "+esc(p.numeroInscricao??"—")+" · "+brl(p.valor)+" · "+esc(p.metodo||"")+" · "+badgePagamento(p.status)+"<br>"
+   +(p.pagoEm?"Pago em "+dataHora(p.pagoEm)+"<br>":"")
+   +(p.vencimento&&p.status==="Pendente"?"Pague até "+dataHora(p.vencimento)+"<br>":"")
+   +(p.comprovante?"Comprovante: "+esc(p.comprovante)+"<br>":"")
+   +(p.linkPagamento?'<a class="btn sm" href="'+esc(p.linkPagamento)+'">Pagar no Mercado Pago</a>':"")
+   +(p.pixCopiaCola?'<code class="copia">'+esc(p.pixCopiaCola)+'</code>':"")
+   +"</div></div>").join(""):"Nenhum pagamento ainda.";
+ }
+ if(tela==="carteirinha")await carregarCarteirinha();
+}
+async function carregarCarteirinha(){
+ const j=await api("/api/atleta/carteirinha");const c=j.carteirinha;
+ const iniciais=c.nome.split(" ").filter(Boolean).slice(0,2).map(p=>p[0]).join("").toUpperCase();
+ $("#carteirinhaBox").innerHTML='<div class="carteirinha">'
+  +'<div class="logo">NATURE\'S <em>PRIME RUN</em></div>'
+  +(c.foto?'<img class="foto" alt="Foto do atleta" src="'+c.foto+'" style="margin-top:16px">'
+          :'<div class="iniciais" style="margin-top:16px">'+esc(iniciais)+"</div>")
+  +'<h2 style="margin:14px 0 2px">'+esc(c.nome)+"</h2>"
+  +'<div class="sub">'+esc(c.numero)+(c.equipe?" · "+esc(c.equipe):"")
+  +((c.cidade||c.estado)?"<br>"+esc([c.cidade,c.estado].filter(Boolean).join(" - ")):"")+"</div>"
+  +(c.qrSvg?'<div class="qr">'+c.qrSvg+"</div>":'<code class="copia">'+esc(c.qrConteudo)+"</code>")
+  +"</div>";
+}
+function mostrarTela(tela){
+ document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
+ document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha")
+  carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
+}
+$("#menu").addEventListener("click",async e=>{
+ const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.tela==="sair")return sair();
+ mostrarTela(b.dataset.tela);
+});
+async function sair(){
+ try{await api("/api/atleta/logout",{method:"POST",body:"{}"})}catch(e){}
+ atleta=null;$("#areaBox").classList.add("oculto");$("#authBox").classList.remove("oculto");
+ $("#btnSairTopo").classList.add("oculto");
+}
+$("#btnSairTopo").onclick=sair;
+function entrarNaArea(){
+ $("#authBox").classList.add("oculto");$("#areaBox").classList.remove("oculto");
+ $("#btnSairTopo").classList.remove("oculto");mostrarTela("inicio");carregarInicio().catch(()=>{});
+}
+$("#tabLogin").onclick=()=>{$("#tabLogin").classList.add("on");$("#tabCadastro").classList.remove("on");$("#loginCard").classList.remove("oculto");$("#cadastroCard").classList.add("oculto")};
+$("#tabCadastro").onclick=()=>{$("#tabCadastro").classList.add("on");$("#tabLogin").classList.remove("on");$("#cadastroCard").classList.remove("oculto");$("#loginCard").classList.add("oculto")};
+$("#formLogin").onsubmit=async e=>{
+ e.preventDefault();$("#erroLogin").textContent="";
+ try{const j=await api("/api/atleta/login",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});
+  atleta=j.atleta;entrarNaArea();}catch(err){$("#erroLogin").textContent=err.message}
+};
+$("#formCadastro").onsubmit=async e=>{
+ e.preventDefault();$("#erroCadastro").textContent="";
+ try{const j=await api("/api/atleta/cadastro",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});
+  atleta=j.atleta;entrarNaArea();}catch(err){$("#erroCadastro").textContent=err.message}
+};
+$("#fotoInput").onchange=e=>{
+ const f=e.target.files[0];if(!f)return;
+ const img=new Image();const url=URL.createObjectURL(f);
+ img.onload=()=>{
+  const escala=Math.min(1,320/Math.max(img.width,img.height));
+  const cv=document.createElement("canvas");
+  cv.width=Math.round(img.width*escala);cv.height=Math.round(img.height*escala);
+  cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+  fotoNova=cv.toDataURL("image/jpeg",0.82);URL.revokeObjectURL(url);
+  $("#okPerfil").textContent="Foto pronta — clique em Salvar alterações.";
+ };
+ img.src=url;
+};
+$("#formPerfil").onsubmit=async e=>{
+ e.preventDefault();$("#erroPerfil").textContent="";$("#okPerfil").textContent="";
+ const d=Object.fromEntries(new FormData(e.target));delete d.cpf;delete d.email;
+ if(fotoNova!==undefined)d.foto=fotoNova;
+ try{const j=await api("/api/atleta/perfil",{method:"PUT",body:JSON.stringify(d)});
+  atleta=j.atleta;fotoNova=undefined;preencherPerfil();$("#okPerfil").textContent="Perfil atualizado ✅";
+  e.target.elements.senhaAtual.value="";}catch(err){$("#erroPerfil").textContent=err.message}
+};
+$("#formSenha").onsubmit=async e=>{
+ e.preventDefault();$("#erroSenha").textContent="";$("#okSenha").textContent="";
+ const d=Object.fromEntries(new FormData(e.target));
+ if(d.novaSenha!==d.novaSenha2){$("#erroSenha").textContent="As senhas novas não conferem.";return}
+ try{await api("/api/atleta/senha",{method:"POST",body:JSON.stringify({senhaAtual:d.senhaAtual,novaSenha:d.novaSenha})});
+  e.target.reset();$("#okSenha").textContent="Senha alterada ✅ Outras sessões foram encerradas.";}
+ catch(err){$("#erroSenha").textContent=err.message}
+};
+$("#btnRotacionar").onclick=async()=>{
+ try{await api("/api/atleta/carteirinha",{method:"POST",body:JSON.stringify({acao:"rotacionar"})});await carregarCarteirinha();}
+ catch(e){alert(e.message)}
+};
+// Sessão existente? Entra direto.
+api("/api/atleta/me").then(j=>{atleta=j.atleta;entrarNaArea()}).catch(()=>{});
+</script>
+</body>
+</html>

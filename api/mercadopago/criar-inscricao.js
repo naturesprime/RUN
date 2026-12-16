@@ -46,13 +46,21 @@ module.exports = async (req, res) => {
     }
     const ativas = db.inscricoes.filter(i => i.eventoId === evento.id && i.status !== 'Cancelada').length;
     if ((+evento.vagas || 0) > 0 && ativas >= +evento.vagas) return res.status(409).json({ erro: 'Evento esgotado — sem vagas restantes.' });
+    // Vínculo com a conta do atleta: só se houver sessão válida E o CPF/e-mail
+    // da inscrição forem os da conta (nunca vincula a conta de outra pessoa).
+    let atletaId = null;
+    try {
+      const A = require('../_atleta');
+      const conta = A.atletaDaSessao(req, A.garantirColecoes(db));
+      if (conta && conta.cpf === cpf && conta.email === String(d.email).trim().toLowerCase()) atletaId = conta.id;
+    } catch (e) { /* sem sessão: inscrição segue avulsa, vinculada depois por CPF+e-mail */ }
     const transacaoId = crypto.randomUUID();
     const numero = db.inscricoes.reduce((m, i) => Math.max(m, +i.numero || 0), 0) + 1;
     const inscricao = { id: crypto.randomUUID(), numero, eventoId: evento.id, nome: String(d.nome).trim(), cpf,
       telefone: String(d.telefone || ''), email: String(d.email).trim(), equipe: String(d.equipe || ''),
       distancia: String(d.distancia || ''), categoria: String(d.categoria || ''), camiseta: String(d.camiseta || 'M'),
       valor, pagamento: 'Pendente', status: 'Ativa', criadoEm: new Date().toISOString(),
-      formaPagamento: metodo === 'pix' ? 'Pix' : 'Cartão', transacaoId, origem: 'site' };
+      formaPagamento: metodo === 'pix' ? 'Pix' : 'Cartão', transacaoId, origem: 'site', atletaId };
     const expiraEm = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
     const reg = { id: transacaoId, inscricaoId: inscricao.id, eventoId: evento.id, atleta: inscricao.nome,
       valor, metodo: inscricao.formaPagamento, status: 'Pendente', statusMp: 'pending',

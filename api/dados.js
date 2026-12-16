@@ -4,7 +4,14 @@ module.exports = async (req, res) => {
   try {
     if (req.method === 'GET') {
       const d = await ler();
-      if (autenticado(req)) return res.json(d);
+      if (autenticado(req)) {
+        // Nunca expor hashes de senha/sessões dos atletas, nem para o ADM.
+        const copia = { ...d };
+        copia.atletas = (d.atletas || []).map(a => { const { senhaHash, cardToken, ...resto } = a; return resto; });
+        delete copia.sessoesAtleta;
+        delete copia.tentativasLogin;
+        return res.json(copia);
+      }
       const pub = (d.eventos || []).filter(e => ['Publicado', 'Inscrições abertas', 'Esgotado', 'Inscrições encerradas'].includes(e.status));
       res.setHeader('Access-Control-Allow-Origin', '*'); // leitura pública p/ GitHub Pages
       return res.json({ eventos: pub, publico: true });
@@ -22,6 +29,11 @@ module.exports = async (req, res) => {
         const pagNovo = new Map((novo.pagamentos || []).map(p => [p.id, p]));
         for (const p of (atual.pagamentos || [])) if (!pagNovo.has(p.id)) pagNovo.set(p.id, p);
         novo.pagamentos = [...pagNovo.values()];
+        // Contas/sessões dos atletas são autoridade do servidor: o painel
+        // ADM nunca as apaga nem sobrescreve ao salvar.
+        novo.atletas = atual.atletas || [];
+        novo.sessoesAtleta = atual.sessoesAtleta || [];
+        novo.tentativasLogin = atual.tentativasLogin || {};
         await salvar(novo);
         res.json({ ok: true });
       }); return;
