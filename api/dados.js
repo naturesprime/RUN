@@ -6,6 +6,7 @@ module.exports = async (req, res) => {
       const d = await ler();
       if (autenticado(req)) return res.json(d);
       const pub = (d.eventos || []).filter(e => ['Publicado', 'Inscrições abertas', 'Esgotado', 'Inscrições encerradas'].includes(e.status));
+      res.setHeader('Access-Control-Allow-Origin', '*'); // leitura pública p/ GitHub Pages
       return res.json({ eventos: pub, publico: true });
     }
     if (req.method === 'PUT') {
