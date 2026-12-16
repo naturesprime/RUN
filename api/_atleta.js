@@ -139,16 +139,21 @@ function perfilPublico(a) {
     nascimento: a.nascimento || '', sexo: a.sexo || '', apelido: a.apelido || '',
     equipe: a.equipe || '', cidade: a.cidade || '', estado: a.estado || '',
     telefone: a.telefone || '', email: a.email, camiseta: a.camiseta || '',
-    foto: a.foto || null, criadoEm: a.criadoEm
+    foto: a.foto || null, criadoEm: a.criadoEm, emailVerificado: a.emailVerificado !== false
   };
 }
 
 // Inscrições do atleta: vínculo direto (atletaId) ou mesmo CPF **e** e-mail
 // da conta (inscrição feita no checkout antes do cadastro). Nunca só um dos dois.
 function inscricoesDoAtleta(db, atleta) {
+  // Fase 0: com provedor de e-mail ativo, inscrição avulsa (checkout) só
+  // vincula por CPF+e-mail depois da verificação de posse do e-mail —
+  // ninguém assume inscrições de terceiro só sabendo CPF+e-mail dele.
+  // Contas antigas (sem o campo) e ambiente sem e-mail seguem como antes.
+  const exigeVerificacao = require('./_email').configurado() && atleta.emailVerificado === false;
   return (db.inscricoes || []).filter(i =>
     i.atletaId === atleta.id ||
-    (digitos(i.cpf) === atleta.cpf && emailNorm(i.email) === atleta.email));
+    (!exigeVerificacao && digitos(i.cpf) === atleta.cpf && emailNorm(i.email) === atleta.email));
 }
 
 function eventoResumo(db, eventoId) {

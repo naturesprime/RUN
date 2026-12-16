@@ -64,6 +64,7 @@ code.copia{display:block;word-break:break-all;background:#F5F7F3;border:1px soli
     <label>Senha<input name="senha" type="password" required autocomplete="current-password"></label>
     <p class="erro" id="erroLogin"></p>
     <button class="btn" style="width:100%" type="submit">Entrar</button>
+    <p style="text-align:center;margin-top:12px"><button type="button" id="btnEsqueci" style="background:none;border:0;color:#57851F;font-weight:800;cursor:pointer">Esqueci minha senha</button></p>
    </form>
   </div>
   <div class="card oculto" id="cadastroCard">
@@ -83,6 +84,10 @@ code.copia{display:block;word-break:break-all;background:#F5F7F3;border:1px soli
      <label>Estado (UF)<input name="estado" maxlength="2" placeholder="GO"></label>
     </div>
     <p class="sub" style="font-size:13px">Use o mesmo CPF e e-mail das suas inscrições para elas aparecerem aqui automaticamente.</p>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-weight:600;margin:14px 0">
+     <input type="checkbox" name="consentimento" required style="width:auto;margin-top:3px">
+     <span>Li e aceito a <a href="privacidade.html" target="_blank" style="color:#57851F">Política de Privacidade</a> e os <a href="termos.html" target="_blank" style="color:#57851F">Termos de Uso</a>.</span>
+    </label>
     <p class="erro" id="erroCadastro"></p>
     <button class="btn" style="width:100%" type="submit">Criar minha conta</button>
    </form>
@@ -142,6 +147,11 @@ code.copia{display:block;word-break:break-all;background:#F5F7F3;border:1px soli
 
     <div class="card tela oculto" id="tela-senha">
      <h2>Alterar senha</h2>
+     <div id="boxVerificacao" class="oculto" style="background:#F5F7F3;border:1px solid #E8ECE5;border-radius:12px;padding:14px;margin-bottom:16px">
+      <p style="margin:0 0 10px"><b>Confirme seu e-mail</b> para vincular suas inscrições feitas no site.</p>
+      <button class="btn ghost sm" type="button" id="btnVerificarEmail">Enviar link de confirmação</button>
+      <p class="sub" id="msgVerificacao" style="margin:8px 0 0"></p>
+     </div>
      <form id="formSenha">
       <label>Senha atual<input name="senhaAtual" type="password" required autocomplete="current-password"></label>
       <label>Nova senha (mín. 8 caracteres)<input name="novaSenha" type="password" required minlength="8" autocomplete="new-password"></label>
@@ -149,6 +159,13 @@ code.copia{display:block;word-break:break-all;background:#F5F7F3;border:1px soli
       <p class="erro" id="erroSenha"></p><p class="ok" id="okSenha"></p>
       <button class="btn" type="submit">Alterar senha</button>
      </form>
+     <h2 style="margin-top:28px">Meus dados (LGPD)</h2>
+     <p class="sub">Baixe uma cópia dos seus dados ou exclua sua conta. Inscrições e pagamentos são preservados pelo prazo legal, sem vínculo com a conta. Dúvidas: <a href="mailto:naturesprimerun@gmail.com" style="color:#57851F">naturesprimerun@gmail.com</a> · <a href="privacidade.html" style="color:#57851F">Política de Privacidade</a></p>
+     <p style="display:flex;gap:10px;flex-wrap:wrap">
+      <a class="btn ghost sm" href="/api/atleta/exportar-dados" download>Baixar meus dados</a>
+      <button class="btn ghost sm" type="button" id="btnExcluirConta" style="color:#B3261E">Excluir minha conta</button>
+     </p>
+     <p class="erro" id="erroLgpd"></p>
     </div>
    </div>
   </div>
@@ -200,7 +217,7 @@ async function carregarInicio(){
  preencherPerfil();
 }
 function preencherPerfil(){
- if(!atleta)return;const f=$("#formPerfil");
+ if(!atleta)return;$("#boxVerificacao").classList.toggle("oculto",atleta.emailVerificado!==false);const f=$("#formPerfil");
  for(const k of ["nome","apelido","cpf","email","rg","nascimento","sexo","telefone","equipe","camiseta","cidade","estado"])
   if(f.elements[k])f.elements[k].value=atleta[k]||"";
 }
@@ -261,6 +278,39 @@ function entrarNaArea(){
 }
 $("#tabLogin").onclick=()=>{$("#tabLogin").classList.add("on");$("#tabCadastro").classList.remove("on");$("#loginCard").classList.remove("oculto");$("#cadastroCard").classList.add("oculto")};
 $("#tabCadastro").onclick=()=>{$("#tabCadastro").classList.add("on");$("#tabLogin").classList.remove("on");$("#cadastroCard").classList.remove("oculto");$("#loginCard").classList.add("oculto")};
+$("#btnEsqueci").onclick=async()=>{
+ const email=prompt("Informe o e-mail da sua conta:");
+ if(!email)return;
+ try{const j=await api("/api/atleta/esqueci-senha",{method:"POST",body:JSON.stringify({email})});
+ alert(j.mensagem+(j.enviado?"":" (O envio de e-mail ainda não está ativo; fale com a organização.)"));}
+ catch(err){alert(err.message)}};
+$("#btnVerificarEmail").onclick=async()=>{
+ try{const j=await api("/api/atleta/solicitar-verificacao",{method:"POST",body:"{}"});
+ $("#msgVerificacao").textContent=j.enviado?"Link enviado! Confira seu e-mail.":"O envio de e-mail ainda não está ativo. Fale com a organização.";}
+ catch(err){$("#msgVerificacao").textContent=err.message}};
+$("#btnExcluirConta").onclick=async()=>{
+ if(!confirm("Excluir sua conta? Você perderá o acesso à Área do Atleta. Inscrições e pagamentos ficam preservados pelo prazo legal."))return;
+ const senhaAtual=prompt("Confirme sua senha atual:");
+ if(!senhaAtual)return;
+ try{await api("/api/atleta/excluir-conta",{method:"POST",body:JSON.stringify({senhaAtual})});
+ alert("Conta excluída.");location.reload();}
+ catch(err){$("#erroLgpd").textContent=err.message}};
+// Links de e-mail: ?verificar=TOKEN / ?redefinir=TOKEN
+(async()=>{
+ const q=new URLSearchParams(location.search);
+ if(q.get("verificar")){
+  try{await api("/api/atleta/verificar-email",{method:"POST",body:JSON.stringify({token:q.get("verificar")})});
+  alert("E-mail confirmado! Suas inscrições já podem ser vinculadas.");}
+  catch(err){alert(err.message)}
+  history.replaceState(null,"","atleta.html");}
+ if(q.get("redefinir")){
+  const novaSenha=prompt("Crie uma nova senha (mín. 8 caracteres):");
+  if(novaSenha){
+   try{await api("/api/atleta/redefinir-senha",{method:"POST",body:JSON.stringify({token:q.get("redefinir"),novaSenha})});
+   alert("Senha redefinida! Faça login com a nova senha.");}
+   catch(err){alert(err.message)}}
+  history.replaceState(null,"","atleta.html");}
+})();
 $("#formLogin").onsubmit=async e=>{
  e.preventDefault();$("#erroLogin").textContent="";
  try{const j=await api("/api/atleta/login",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});

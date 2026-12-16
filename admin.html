@@ -586,6 +586,7 @@ config(){
   <label>&nbsp;<button class="btn" type="submit">Salvar configurações</button></label></form>
  <h2>Cópia de segurança</h2><div class="acoes">
   <button class="btn ghost" onclick="backup()">Baixar backup (JSON)</button>
+  <button class="btn ghost" onclick="backupServidor()">Backup completo do servidor</button>
   <label class="btn ghost" style="cursor:pointer">Restaurar backup<input type="file" accept=".json" hidden onchange="restaurar(this)"></label></div>
  <p class="sub">Como os dados ficam neste aparelho, baixe o backup com frequência até a etapa 2 (banco real).</p>`;
  $("#fcfg").onsubmit=e=>{e.preventDefault();DB.config=Object.fromEntries(new FormData(e.target));save();toast("Configurações salvas")};
@@ -813,6 +814,9 @@ window.exportar=tipo=>{
  const csv=linhas.map(l=>l.map(c=>`"${String(c??"").replace(/"/g,'""')}"`).join(";")).join("\n");
  baixar(new Blob(["\ufeff"+csv],{type:"text/csv"}),tipo+".csv")};
 function baixar(blob,nome){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=nome;a.click()}
+window.backupServidor=async()=>{try{const r=await fetch("/api/backup",{method:"POST"});const j=await r.json();
+ if(!r.ok)throw new Error(j.erro||"falha");toast("Backup do servidor criado: "+j.manifesto.inscricoes+" inscrições, "+j.manifesto.registrosKv+" registros de conta");}
+ catch(e){toast("Backup do servidor: "+e.message)}};
 window.backup=()=>baixar(new Blob([JSON.stringify(DB,null,2)],{type:"application/json"}),"backup-natures-prime-run.json");
 window.restaurar=async input=>{const f=input.files[0];if(!f)return;
  try{DB=JSON.parse(await f.text());save();toast("Backup restaurado");ir("dashboard")}

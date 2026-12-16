@@ -3,6 +3,8 @@
 const crypto = require('crypto');
 const A = require('./_atleta');
 const { autenticado } = require('./_auth');
+const emailSvc = require('./_email');
+const VERSAO_DOCUMENTOS = '2026-12-16';
 
 const cadastro = async (req, res) => {
   try {
@@ -17,6 +19,8 @@ const cadastro = async (req, res) => {
     if (!A.cpfValido(cpf)) return res.status(400).json({ erro: 'CPF inválido — confira os números.' });
     if (!/.+@.+\..+/.test(email)) return res.status(400).json({ erro: 'E-mail inválido.' });
     if (senha.length < 8) return res.status(400).json({ erro: 'A senha precisa ter pelo menos 8 caracteres.' });
+    if (d.consentimento !== true && d.consentimento !== 'on' && d.consentimento !== 'true')
+      return res.status(400).json({ erro: 'É preciso aceitar a Política de Privacidade e os Termos de Uso para criar a conta.' });
     if (await A.atletaPorEmail(email))
       return res.status(409).json({ erro: 'Já existe uma conta com este e-mail. Faça login.' });
     if (await A.atletaPorCpf(cpf))
@@ -34,13 +38,16 @@ const cadastro = async (req, res) => {
       camiseta: ['P', 'M', 'G', 'GG', 'XG'].includes(d.camiseta) ? d.camiseta : 'M',
       foto: null, senhaHash: A.hashSenha(senha),
       cardToken: crypto.randomBytes(24).toString('base64url'),
-      ativo: true, criadoEm: new Date().toISOString()
+      ativo: true, criadoEm: new Date().toISOString(),
+      emailVerificado: false,
+      consentimento: { aceitoEm: new Date().toISOString(), versaoDocumentos: VERSAO_DOCUMENTOS }
     };
     await A.salvarAtleta(atleta);
     await A.indexarAtleta(atleta);
+    const verificacao = await enviarTokenEmail(atleta, 'verificacao');
     const token = await A.criarSessao(atleta.id);
     res.setHeader('Set-Cookie', A.cookieSessao(token));
-    return res.status(201).json({ ok: true, atleta: A.perfilPublico(atleta) });
+    return res.status(201).json({ ok: true, atleta: A.perfilPublico(atleta), emailVerificacaoEnviado: verificacao.enviado });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
@@ -237,4 +244,125 @@ const validar_carteirinha = async (req, res) => {
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
-module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha };
+
+// ---- Fase 0: verificação de e-mail, recuperação de senha e LGPD ----
+// Tokens temporários de uso único: no servidor fica só o hash, com expiração.
+async function enviarTokenEmail(atleta, tipo) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiraEm = Date.now() + (tipo === 'verificacao' ? 24 : 1) * 3600 * 1000;
+  await A.kv.putJson('token-email/' + A.hashToken(token),
+    { atletaId: atleta.id, tipo, expiraEm, usado: false });
+  const base = process.env.SITE_URL || 'https://natures-prime-run.vercel.app';
+  const link = base + '/atleta.html?' + (tipo === 'verificacao' ? 'verificar=' : 'redefinir=') + token;
+  return emailSvc.enviar({
+    para: atleta.email,
+    assunto: tipo === 'verificacao'
+      ? "Confirme seu e-mail — Nature's Prime Run"
+      : "Redefinir sua senha — Nature's Prime Run",
+    texto: (tipo === 'verificacao'
+      ? 'Olá! Confirme que este e-mail é seu para liberar o vínculo das suas inscrições:\n'
+      : 'Olá! Para criar uma nova senha, acesse o link abaixo (vale por 1 hora):\n')
+      + link + '\n\nSe não foi você, ignore esta mensagem.'
+  });
+}
+async function consumirTokenEmail(token, tipo) {
+  if (!token) return null;
+  const chave = 'token-email/' + A.hashToken(token);
+  const reg = await A.kv.getJson(chave);
+  if (!reg || reg.tipo !== tipo || reg.usado || reg.expiraEm <= Date.now()) return null;
+  reg.usado = true;
+  await A.kv.putJson(chave, reg);
+  return A.atletaPorId(reg.atletaId);
+}
+
+const solicitar_verificacao = A.comAtleta(async (req, res, db, atleta) => {
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  if (atleta.emailVerificado) return res.json({ ok: true, jaVerificado: true });
+  const envio = await enviarTokenEmail(atleta, 'verificacao');
+  return res.json({ ok: true, enviado: envio.enviado, motivo: envio.motivo || null });
+});
+
+const verificar_email = async (req, res) => {
+  try {
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    const atleta = await consumirTokenEmail(String(d.token || ''), 'verificacao');
+    if (!atleta) return res.status(400).json({ erro: 'Link inválido ou expirado. Solicite um novo na sua conta.' });
+    atleta.emailVerificado = true;
+    await A.salvarAtleta(atleta);
+    return res.json({ ok: true });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
+const esqueci_senha = async (req, res) => {
+  try {
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    const atleta = await A.atletaPorEmail(A.emailNorm(d.email));
+    // Resposta sempre igual: não revela se o e-mail existe.
+    let enviado = false;
+    if (atleta && atleta.ativo !== false)
+      enviado = (await enviarTokenEmail(atleta, 'recuperacao')).enviado;
+    return res.json({ ok: true, enviado,
+      mensagem: 'Se este e-mail tiver conta, enviamos um link para redefinir a senha.' });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
+const redefinir_senha = async (req, res) => {
+  try {
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    const nova = String(d.novaSenha || '');
+    if (nova.length < 8) return res.status(400).json({ erro: 'A nova senha precisa ter pelo menos 8 caracteres.' });
+    const atleta = await consumirTokenEmail(String(d.token || ''), 'recuperacao');
+    if (!atleta) return res.status(400).json({ erro: 'Link inválido ou expirado. Solicite um novo.' });
+    atleta.senhaHash = A.hashSenha(nova);
+    atleta.emailVerificado = true; // provou posse do e-mail
+    await A.salvarAtleta(atleta);
+    await A.revogarSessoesDoAtleta(atleta.id, null);
+    return res.json({ ok: true });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
+// LGPD: exportar meus dados (só os do próprio atleta autenticado).
+const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
+  if (req.method !== 'GET') return res.status(405).json({ erro: 'metodo' });
+  const inscricoes = A.inscricoesDoAtleta(db, atleta);
+  const ids = new Set(inscricoes.map(i => i.id));
+  res.setHeader('Content-Disposition', 'attachment; filename="meus-dados-natures-prime-run.json"');
+  return res.json({
+    exportadoEm: new Date().toISOString(),
+    perfil: A.perfilPublico(atleta),
+    consentimento: atleta.consentimento || null,
+    inscricoes: inscricoes.map(i => A.inscricaoResumo(db, i)),
+    pagamentos: (db.pagamentos || []).filter(p => ids.has(p.inscricaoId))
+      .map(p => ({ evento: A.inscricaoResumo(db, inscricoes.find(i => i.id === p.inscricaoId)).evento,
+        valor: p.valor, metodo: p.metodo, status: p.status,
+        criadoEm: p.criadoEm || null, pagoEm: p.confirmadoEm || null }))
+  });
+});
+
+// LGPD: excluir minha conta. Apaga conta/sessões/índices; inscrições e
+// pagamentos são preservados por obrigação legal/fiscal, sem vínculo de conta.
+const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (!A.conferirSenha(String(d.senhaAtual || ''), atleta.senhaHash))
+    return res.status(403).json({ erro: 'Confirme sua senha atual para excluir a conta.' });
+  await A.revogarSessoesDoAtleta(atleta.id, null);
+  if (atleta.cardToken) await A.kv.delChave(A.chaveCartao(atleta.cardToken));
+  await A.kv.delChave('atleta-email/' + A.hashToken(atleta.email).slice(0, 40));
+  await A.kv.delChave('atleta-cpf/' + A.hashToken(atleta.cpf).slice(0, 40));
+  await A.kv.delChave('atleta/' + atleta.id);
+  db.auditoria = db.auditoria || [];
+  db.auditoria.push({ tipo: 'exclusao-conta-atleta', atletaNumero: atleta.numero,
+    em: new Date().toISOString() });
+  await A.salvar(db);
+  res.setHeader('Set-Cookie', A.cookieLimpo());
+  return res.json({ ok: true });
+});
+
+module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
+  'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
+  'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
+  'exportar-dados': exportar_dados, 'excluir-conta': excluir_conta };

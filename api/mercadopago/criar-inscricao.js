@@ -20,6 +20,8 @@ module.exports = async (req, res) => {
     const cpf = digitos(d.cpf);
     if (!d.eventoId || !String(d.nome || '').trim() || !/.+@.+\..+/.test(d.email || '')) return res.status(400).json({ erro: 'Informe evento, nome completo e e-mail válido.' });
     if (!cpfValido(cpf)) return res.status(400).json({ erro: 'CPF inválido — confira os números.' });
+    if (d.consentimento !== true && d.consentimento !== 'on' && d.consentimento !== 'true')
+      return res.status(400).json({ erro: 'É preciso aceitar a Política de Privacidade e os Termos de Uso.' });
     const db = await ler();
     db.inscricoes = db.inscricoes || []; db.pagamentos = db.pagamentos || [];
     const evento = (db.eventos || []).find(e => e.id === d.eventoId);
@@ -60,7 +62,8 @@ module.exports = async (req, res) => {
       telefone: String(d.telefone || ''), email: String(d.email).trim(), equipe: String(d.equipe || ''),
       distancia: String(d.distancia || ''), categoria: String(d.categoria || ''), camiseta: String(d.camiseta || 'M'),
       valor, pagamento: 'Pendente', status: 'Ativa', criadoEm: new Date().toISOString(),
-      formaPagamento: metodo === 'pix' ? 'Pix' : 'Cartão', transacaoId, origem: 'site', atletaId };
+      formaPagamento: metodo === 'pix' ? 'Pix' : 'Cartão', transacaoId, origem: 'site', atletaId,
+      consentimento: { aceitoEm: new Date().toISOString(), versaoDocumentos: '2026-12-16' } };
     const expiraEm = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
     const reg = { id: transacaoId, inscricaoId: inscricao.id, eventoId: evento.id, atleta: inscricao.nome,
       valor, metodo: inscricao.formaPagamento, status: 'Pendente', statusMp: 'pending',
