@@ -39,6 +39,14 @@ const cadastro = async (req, res) => {
     db.atletas.push(atleta);
     const token = A.criarSessao(db, atleta.id);
     await A.salvar(db);
+    // Confirma a gravação: se uma escrita concorrente tiver sobrescrito,
+    // relê, reinsere conta+sessão e salva de novo (sem apagar o resto).
+    const conf = A.garantirColecoes(await A.ler());
+    if (!conf.atletas.some(a => a.id === atleta.id)) {
+      conf.atletas.push(atleta);
+      conf.sessoesAtleta.push(db.sessoesAtleta[db.sessoesAtleta.length - 1]);
+      await A.salvar(conf);
+    }
     res.setHeader('Set-Cookie', A.cookieSessao(token));
     return res.status(201).json({ ok: true, atleta: A.perfilPublico(atleta) });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
