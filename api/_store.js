@@ -32,7 +32,7 @@ async function ler() {
   try {
     const publico = await lerBlob('public');
     if (publico) return { ...vazio(), ...publico };
-  } catch (e) { /* cai para list+fetch abaixo */ }
+  } catch (e) { console.error('lerBlob publico falhou:', e.message); }
   const { list } = require('@vercel/blob');
   const { blobs } = await list({ prefix: NOME });
   if (!blobs.length) return vazio();
