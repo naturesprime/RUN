@@ -11,7 +11,8 @@ const vazio = () => ({ eventos: [], inscricoes: [], comunicacoes: [], pagamentos
 
 async function lerBlob(access) {
   const { get } = require('@vercel/blob');
-  const r = await get(NOME, { access, useCache: false });
+  // Token explícito: sem ele o SDK pode resolver outra loja via OIDC.
+  const r = await get(NOME, { access, useCache: false, token: process.env.BLOB_READ_WRITE_TOKEN });
   if (!r || r.statusCode !== 200 || !r.stream) return null;
   const texto = await new Response(r.stream).text();
   return JSON.parse(texto);
@@ -22,10 +23,12 @@ async function ler() {
     try { return { ...vazio(), ...JSON.parse(fs.readFileSync(process.env.NPR_DADOS_FILE, 'utf8')) }; }
     catch (e) { return vazio(); }
   }
-  try {
-    const privado = await lerBlob('private');
-    if (privado) return { ...vazio(), ...privado };
-  } catch (e) { /* ainda não migrado ou loja pública: tenta o legado */ }
+  if (process.env.NPR_BLOB_PRIVATE === '1') {
+    try {
+      const privado = await lerBlob('private');
+      if (privado) return { ...vazio(), ...privado };
+    } catch (e) { /* tenta o legado público */ }
+  }
   try {
     const publico = await lerBlob('public');
     if (publico) return { ...vazio(), ...publico };
@@ -43,6 +46,10 @@ async function salvar(d) {
   if (process.env.NPR_DADOS_FILE) { fs.writeFileSync(process.env.NPR_DADOS_FILE, JSON.stringify(d)); return; }
   const { put, list, del } = require('@vercel/blob');
   const corpo = JSON.stringify(d);
+  if (process.env.NPR_BLOB_PRIVATE !== '1') {
+    await put(NOME, corpo, { access: 'public', addRandomSuffix: false, contentType: 'application/json', allowOverwrite: true, cacheControlMaxAge: 60 });
+    return;
+  }
   try {
     await put(NOME, corpo, { access: 'private', addRandomSuffix: false, contentType: 'application/json', allowOverwrite: true });
     // Migração concluída: apaga a cópia pública antiga (dados pessoais).
