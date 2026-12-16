@@ -17,13 +17,13 @@ const cadastro = async (req, res) => {
     if (!A.cpfValido(cpf)) return res.status(400).json({ erro: 'CPF inválido — confira os números.' });
     if (!/.+@.+\..+/.test(email)) return res.status(400).json({ erro: 'E-mail inválido.' });
     if (senha.length < 8) return res.status(400).json({ erro: 'A senha precisa ter pelo menos 8 caracteres.' });
-    const db = A.garantirColecoes(await A.ler());
-    if (db.atletas.some(a => a.email === email))
+    if (await A.atletaPorEmail(email))
       return res.status(409).json({ erro: 'Já existe uma conta com este e-mail. Faça login.' });
-    if (db.atletas.some(a => a.cpf === cpf))
+    if (await A.atletaPorCpf(cpf))
       return res.status(409).json({ erro: 'Já existe uma conta com este CPF. Faça login.' });
-    const numero = 'NPR-' + String(db.atletas.reduce((m, a) =>
-      Math.max(m, parseInt(String(a.numero || '').replace(/\D/g, ''), 10) || 0), 0) + 1).padStart(6, '0');
+    const existentes = await A.kv.listar('atleta/');
+    const numero = 'NPR-' + String(existentes.reduce((m, r) =>
+      Math.max(m, parseInt(String(r.valor.numero || '').replace(/\D/g, ''), 10) || 0), 0) + 1).padStart(6, '0');
     const atleta = {
       id: crypto.randomUUID(), numero, nome, cpf, email,
       rg: A.texto(d.rg, 30), nascimento: A.texto(d.nascimento, 10),
@@ -36,17 +36,9 @@ const cadastro = async (req, res) => {
       cardToken: crypto.randomBytes(24).toString('base64url'),
       ativo: true, criadoEm: new Date().toISOString()
     };
-    db.atletas.push(atleta);
-    const token = A.criarSessao(db, atleta.id);
-    await A.salvar(db);
-    // Confirma a gravação: se uma escrita concorrente tiver sobrescrito,
-    // relê, reinsere conta+sessão e salva de novo (sem apagar o resto).
-    const conf = A.garantirColecoes(await A.ler());
-    if (!conf.atletas.some(a => a.id === atleta.id)) {
-      conf.atletas.push(atleta);
-      conf.sessoesAtleta.push(db.sessoesAtleta[db.sessoesAtleta.length - 1]);
-      await A.salvar(conf);
-    }
+    await A.salvarAtleta(atleta);
+    await A.indexarAtleta(atleta);
+    const token = await A.criarSessao(atleta.id);
     res.setHeader('Set-Cookie', A.cookieSessao(token));
     return res.status(201).json({ ok: true, atleta: A.perfilPublico(atleta) });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
@@ -59,26 +51,23 @@ const login = async (req, res) => {
     const email = A.emailNorm(d.email);
     const senha = String(d.senha || '');
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    const chave = A.hashToken(email + '|' + ip).slice(0, 32);
-    const db = A.garantirColecoes(await A.ler());
+    const chave = 'tentativa/' + A.hashToken(email + '|' + ip).slice(0, 32);
     const agora = Date.now();
-    const tent = db.tentativasLogin[chave];
+    const tent = await A.kv.getJson(chave);
     if (tent && tent.bloqueadoAte > agora)
       return res.status(429).json({ erro: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' });
-    const atleta = db.atletas.find(a => a.email === email && a.ativo !== false);
-    const ok = atleta && A.conferirSenha(senha, atleta.senhaHash);
+    const atleta = await A.atletaPorEmail(email);
+    const ok = atleta && atleta.ativo !== false && A.conferirSenha(senha, atleta.senhaHash);
     if (!ok) {
       const t = tent && tent.ultimaFalha > agora - A.BLOQUEIO_MS ? tent : { falhas: 0, bloqueadoAte: 0 };
       t.falhas += 1;
       t.ultimaFalha = agora;
       if (t.falhas >= A.MAX_TENTATIVAS) { t.bloqueadoAte = agora + A.BLOQUEIO_MS; t.falhas = 0; }
-      db.tentativasLogin[chave] = t;
-      await A.salvar(db);
+      await A.kv.putJson(chave, t);
       return res.status(401).json({ erro: 'E-mail ou senha incorretos.' });
     }
-    delete db.tentativasLogin[chave];
-    const token = A.criarSessao(db, atleta.id);
-    await A.salvar(db);
+    await A.kv.delChave(chave);
+    const token = await A.criarSessao(atleta.id);
     res.setHeader('Set-Cookie', A.cookieSessao(token));
     return res.json({ ok: true, atleta: A.perfilPublico(atleta) });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
@@ -87,13 +76,7 @@ const login = async (req, res) => {
 const logout = async (req, res) => {
   try {
     if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
-    const token = A.tokenDoCookie(req);
-    if (token) {
-      const db = A.garantirColecoes(await A.ler());
-      const antes = db.sessoesAtleta.length;
-      db.sessoesAtleta = db.sessoesAtleta.filter(s => s.tokenHash !== A.hashToken(token));
-      if (db.sessoesAtleta.length !== antes) await A.salvar(db);
-    }
+    await A.revogarSessao(A.tokenDoCookie(req));
     res.setHeader('Set-Cookie', A.cookieLimpo());
     return res.json({ ok: true });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
@@ -148,7 +131,7 @@ const perfil = A.comAtleta(async (req, res, db, atleta) => {
     else return res.status(400).json({ erro: 'Foto inválida ou grande demais (máx. ~200 KB).' });
   }
   atleta.atualizadoEm = new Date().toISOString();
-  await A.salvar(db);
+  await A.salvarAtleta(atleta);
   return res.json({ ok: true, atleta: A.perfilPublico(atleta) });
 });
 
@@ -193,10 +176,16 @@ const carteirinha = A.comAtleta(async (req, res, db, atleta) => {
   if (req.method === 'POST') {
     const d = await A.corpo(req);
     if (d.acao !== 'rotacionar') return res.status(400).json({ erro: 'Ação inválida.' });
+    if (atleta.cardToken) await A.kv.delChave(A.chaveCartao(atleta.cardToken));
     atleta.cardToken = crypto.randomBytes(24).toString('base64url');
-    await A.salvar(db);
+    await A.salvarAtleta(atleta);
+    await A.kv.putJson(A.chaveCartao(atleta.cardToken), { id: atleta.id });
   } else if (req.method !== 'GET') return res.status(405).json({ erro: 'metodo' });
-  if (!atleta.cardToken) { atleta.cardToken = crypto.randomBytes(24).toString('base64url'); await A.salvar(db); }
+  if (!atleta.cardToken) {
+    atleta.cardToken = crypto.randomBytes(24).toString('base64url');
+    await A.salvarAtleta(atleta);
+    await A.kv.putJson(A.chaveCartao(atleta.cardToken), { id: atleta.id });
+  }
   const qrConteudo = 'NPR-CARD:' + atleta.cardToken;
   let qrSvg = null;
   try {
@@ -222,9 +211,9 @@ const senha = A.comAtleta(async (req, res, db, atleta) => {
   const nova = String(d.novaSenha || '');
   if (nova.length < 8) return res.status(400).json({ erro: 'A nova senha precisa ter pelo menos 8 caracteres.' });
   atleta.senhaHash = A.hashSenha(nova);
-  db.sessoesAtleta = db.sessoesAtleta.filter(s => s.atletaId !== atleta.id);
-  const token = A.criarSessao(db, atleta.id);
-  await A.salvar(db);
+  await A.salvarAtleta(atleta);
+  await A.revogarSessoesDoAtleta(atleta.id, null);
+  const token = await A.criarSessao(atleta.id);
   res.setHeader('Set-Cookie', A.cookieSessao(token));
   return res.json({ ok: true });
 });
@@ -236,9 +225,10 @@ const validar_carteirinha = async (req, res) => {
     const d = await A.corpo(req);
     const codigo = String(d.codigo || '').trim().replace(/^NPR-CARD:/, '');
     if (!codigo) return res.status(400).json({ erro: 'Código não informado.' });
-    const db = A.garantirColecoes(await A.ler());
-    const atleta = db.atletas.find(a => a.cardToken && a.cardToken === codigo && a.ativo !== false);
-    if (!atleta) return res.status(404).json({ ok: false, erro: 'Carteirinha não reconhecida.' });
+    const ref = await A.kv.getJson(A.chaveCartao(codigo));
+    const atleta = ref ? await A.atletaPorId(ref.id) : null;
+    if (!atleta || atleta.cardToken !== codigo || atleta.ativo === false)
+      return res.status(404).json({ ok: false, erro: 'Carteirinha não reconhecida.' });
     return res.json({
       ok: true, valida: true,
       atleta: { nome: atleta.nome, numero: atleta.numero, equipe: atleta.equipe || '',

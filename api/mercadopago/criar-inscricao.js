@@ -51,7 +51,7 @@ module.exports = async (req, res) => {
     let atletaId = null;
     try {
       const A = require('../_atleta');
-      const conta = A.atletaDaSessao(req, A.garantirColecoes(db));
+      const conta = await A.atletaDaSessao(req);
       if (conta && conta.cpf === cpf && conta.email === String(d.email).trim().toLowerCase()) atletaId = conta.id;
     } catch (e) { /* sem sessão: inscrição segue avulsa, vinculada depois por CPF+e-mail */ }
     const transacaoId = crypto.randomUUID();

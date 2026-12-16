@@ -7,7 +7,10 @@ module.exports = async (req, res) => {
       if (autenticado(req)) {
         // Nunca expor hashes de senha/sessões dos atletas, nem para o ADM.
         const copia = { ...d };
-        copia.atletas = (d.atletas || []).map(a => { const { senhaHash, cardToken, ...resto } = a; return resto; });
+        const kv = require('./_kv');
+        copia.atletas = (await kv.listar('atleta/')).map(r => {
+          const { senhaHash, cardToken, foto, ...resto } = r.valor; return resto;
+        });
         delete copia.sessoesAtleta;
         delete copia.tentativasLogin;
         return res.json(copia);
@@ -29,11 +32,11 @@ module.exports = async (req, res) => {
         const pagNovo = new Map((novo.pagamentos || []).map(p => [p.id, p]));
         for (const p of (atual.pagamentos || [])) if (!pagNovo.has(p.id)) pagNovo.set(p.id, p);
         novo.pagamentos = [...pagNovo.values()];
-        // Contas/sessões dos atletas são autoridade do servidor: o painel
-        // ADM nunca as apaga nem sobrescreve ao salvar.
-        novo.atletas = atual.atletas || [];
-        novo.sessoesAtleta = atual.sessoesAtleta || [];
-        novo.tentativasLogin = atual.tentativasLogin || {};
+        // Contas de atleta vivem em arquivos próprios (api/_kv.js) e nunca
+        // são gravadas pelo painel ADM.
+        delete novo.atletas;
+        delete novo.sessoesAtleta;
+        delete novo.tentativasLogin;
         await salvar(novo);
         res.json({ ok: true });
       }); return;

@@ -6,6 +6,7 @@
 // nenhum endpoint aceita user_id/athleteId vindo do navegador.
 const crypto = require('crypto');
 const { ler, salvar } = require('./_store');
+const kv = require('./_kv');
 
 const COOKIE = 'npr_atleta';
 const SESSAO_MS = 7 * 24 * 3600 * 1000;
@@ -78,33 +79,58 @@ function tokenDoCookie(req) {
 }
 
 function garantirColecoes(db) {
-  db.atletas = db.atletas || [];
-  db.sessoesAtleta = db.sessoesAtleta || [];
-  db.tentativasLogin = db.tentativasLogin || {};
   db.inscricoes = db.inscricoes || [];
   db.pagamentos = db.pagamentos || [];
   db.eventos = db.eventos || [];
   return db;
 }
 
+// Sessões e contas em arquivos individuais (api/_kv.js).
+const chaveAtleta = id => 'atleta/' + id;
+const chaveEmail = email => 'atleta-email/' + hashToken(email).slice(0, 40);
+const chaveCpf = cpf => 'atleta-cpf/' + hashToken(cpf).slice(0, 40);
+const chaveCartao = token => 'atleta-cartao/' + hashToken(token).slice(0, 40);
+const chaveSessao = token => 'sessao/' + hashToken(token);
+
+async function salvarAtleta(atleta) { await kv.putJson(chaveAtleta(atleta.id), atleta); }
+async function atletaPorId(id) { return id ? kv.getJson(chaveAtleta(id)) : null; }
+async function atletaPorEmail(email) {
+  const ref = await kv.getJson(chaveEmail(email));
+  return ref ? atletaPorId(ref.id) : null;
+}
+async function atletaPorCpf(cpf) {
+  const ref = await kv.getJson(chaveCpf(cpf));
+  return ref ? atletaPorId(ref.id) : null;
+}
+async function indexarAtleta(atleta) {
+  await kv.putJson(chaveEmail(atleta.email), { id: atleta.id });
+  await kv.putJson(chaveCpf(atleta.cpf), { id: atleta.id });
+  if (atleta.cardToken) await kv.putJson(chaveCartao(atleta.cardToken), { id: atleta.id });
+}
+
 // Cria sessão no servidor e devolve o token (só vai no cookie HttpOnly).
-function criarSessao(db, atletaId) {
-  const agora = Date.now();
-  db.sessoesAtleta = db.sessoesAtleta.filter(s => s.expiraEm > agora);
+async function criarSessao(atletaId) {
   const token = crypto.randomBytes(32).toString('base64url');
-  db.sessoesAtleta.push({ tokenHash: hashToken(token), atletaId, criadoEm: agora, expiraEm: agora + SESSAO_MS });
+  const agora = Date.now();
+  await kv.putJson(chaveSessao(token), { atletaId, criadoEm: agora, expiraEm: agora + SESSAO_MS });
   return token;
+}
+async function revogarSessao(token) { if (token) await kv.delChave(chaveSessao(token)); }
+async function revogarSessoesDoAtleta(atletaId, excetoToken) {
+  const sessoes = await kv.listar('sessao/');
+  for (const s of sessoes)
+    if (s.valor.atletaId === atletaId && s.chave !== chaveSessao(excetoToken || ''))
+      await kv.delChave(s.chave);
 }
 
 // Resolve o atleta autenticado exclusivamente pela sessão. null se inválida.
-function atletaDaSessao(req, db) {
+async function atletaDaSessao(req) {
   const token = tokenDoCookie(req);
   if (!token) return null;
-  const agora = Date.now();
-  const sessao = (db.sessoesAtleta || []).find(s => s.tokenHash === hashToken(token) && s.expiraEm > agora);
-  if (!sessao) return null;
-  const atleta = (db.atletas || []).find(a => a.id === sessao.atletaId && a.ativo !== false);
-  return atleta || null;
+  const sessao = await kv.getJson(chaveSessao(token));
+  if (!sessao || sessao.expiraEm <= Date.now()) return null;
+  const atleta = await atletaPorId(sessao.atletaId);
+  return atleta && atleta.ativo !== false ? atleta : null;
 }
 
 function perfilPublico(a) {
@@ -149,7 +175,7 @@ function comAtleta(handler) {
   return async (req, res) => {
     try {
       const db = garantirColecoes(await ler());
-      const atleta = atletaDaSessao(req, db);
+      const atleta = await atletaDaSessao(req);
       if (!atleta) return res.status(401).json({ erro: 'Sessão inválida ou expirada. Faça login novamente.' });
       return await handler(req, res, db, atleta);
     } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
@@ -160,6 +186,7 @@ module.exports = {
   COOKIE, MAX_TENTATIVAS, BLOQUEIO_MS,
   digitos, emailNorm, texto, cpfValido, corpo, temIdInjetado,
   hashSenha, conferirSenha, hashToken, cookieSessao, cookieLimpo, tokenDoCookie,
-  garantirColecoes, criarSessao, atletaDaSessao, perfilPublico,
+  garantirColecoes, criarSessao, revogarSessao, revogarSessoesDoAtleta, atletaDaSessao,
+  salvarAtleta, atletaPorId, atletaPorEmail, atletaPorCpf, indexarAtleta, chaveCartao, kv, perfilPublico,
   inscricoesDoAtleta, inscricaoResumo, comAtleta, ler, salvar
 };
