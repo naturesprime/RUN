@@ -52,7 +52,7 @@ async function criarPreferencia({ valor, descricao, email, transacaoId, notifica
       back_urls: { success: backUrl, pending: backUrl, failure: backUrl },
       auto_return: 'approved',
       payment_methods: somentePix
-        ? { default_payment_method_id: 'pix', excluded_payment_types: [{ id: 'credit_card' }, { id: 'debit_card' }, { id: 'ticket' }, { id: 'atm' }, { id: 'prepaid_card' }] }
+        ? { excluded_payment_types: [{ id: 'credit_card' }, { id: 'debit_card' }, { id: 'ticket' }, { id: 'atm' }, { id: 'prepaid_card' }] }
         : { excluded_payment_types: [{ id: 'ticket' }], installments: 12 },
     }),
   });
