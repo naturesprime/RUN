@@ -5,58 +5,81 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Área ADM — Nature's Prime Run</title>
 <style>
-:root{--bg:#05070d;--navy:#0a1226;--navy2:#0e1a38;--card:#0d1528;--line:#1c2a4a;--txt:#eef2fb;--mut:#93a3c4;--red:#e11d2e;--red2:#ff2e42;--ok:#22c55e;--warn:#f59e0b}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
-a{color:#9db8ff}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+:root{--bg:#070908;--side:#0b0e0c;--card:#10140f;--card2:#151a14;--line:#22281f;--txt:#f2f5f0;--mut:#9aa79b;--grn:#1da34b;--grn2:#25c95e;--grnd:#00713a;--ok:#2ee06f;--warn:#f5b84c;--bad:#ff6b6b;--r:16px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(900px 420px at 85% -10%,rgba(29,163,75,.14),transparent 60%),var(--bg);color:var(--txt);-webkit-font-smoothing:antialiased}
+a{color:#7ee2a8;text-decoration:none}a:hover{text-decoration:underline}
 .layout{display:flex;min-height:100vh}
-aside{width:250px;flex:0 0 250px;background:linear-gradient(180deg,var(--navy),#060b1a);border-right:1px solid var(--line);padding:18px 12px;position:sticky;top:0;height:100vh;overflow:auto}
-.logo{font-weight:900;letter-spacing:.5px;font-size:19px;padding:4px 10px}.logo span{color:var(--red2)}
-.logo small{display:block;color:var(--mut);font-weight:600;font-size:11px;letter-spacing:2px;margin-top:2px}
-nav{margin-top:18px;display:grid;gap:4px}
-nav button{all:unset;cursor:pointer;padding:11px 12px;border-radius:10px;color:var(--mut);font-weight:650;font-size:14.5px}
-nav button:hover{background:var(--navy2);color:var(--txt)}
-nav button.on{background:linear-gradient(90deg,rgba(225,29,46,.22),rgba(225,29,46,.05));color:#fff;border-left:3px solid var(--red)}
-main{flex:1;padding:22px;min-width:0;max-width:1180px;margin:0 auto;width:100%}
-.top{display:flex;align-items:center;gap:12px;margin-bottom:6px}
-#burger{display:none;all:unset;cursor:pointer;font-size:24px;padding:6px 10px;background:var(--card);border:1px solid var(--line);border-radius:10px}
-h1{font-size:25px;margin:0}h2{font-size:18px;margin:22px 0 10px}
-.sub{color:var(--mut);margin:4px 0 16px}
-.aviso{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#fcd9a0;border-radius:12px;padding:12px 14px;font-size:13.5px;margin-bottom:18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
-.card .n{font-size:30px;font-weight:900}.card .l{color:var(--mut);font-size:13px;margin-top:2px}
-.card.red{border-top:3px solid var(--red)}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-th,td{padding:11px 12px;text-align:left;font-size:14px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
-.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;background:var(--navy2);border:1px solid var(--line)}
-.badge.ok{color:#7ee2a8}.badge.warn{color:#fcd9a0}.badge.red{color:#ff9aa5}
-.btn{all:unset;cursor:pointer;background:var(--red);color:#fff;font-weight:750;padding:10px 16px;border-radius:11px;font-size:14px;display:inline-block}
-.btn:hover{background:var(--red2)}
+aside{width:258px;flex:0 0 258px;background:linear-gradient(180deg,#0d120d,var(--side));border-right:1px solid var(--line);padding:22px 14px;position:sticky;top:0;height:100vh;overflow:auto;transition:width .25s,flex-basis .25s,transform .25s;z-index:8}
+aside.mini{width:76px;flex-basis:76px}aside.mini .logo small,aside.mini nav button span,aside.mini .sidefoot{display:none}
+aside.mini nav button{justify-content:center;font-size:18px}
+.logo{font-weight:900;letter-spacing:.4px;font-size:18px;padding:2px 10px 16px;border-bottom:1px solid var(--line)}
+.logo span{color:var(--grn2)}.logo small{display:block;color:var(--mut);font-weight:600;font-size:10.5px;letter-spacing:2.4px;margin-top:3px}
+nav{margin-top:16px;display:grid;gap:3px}
+nav button{all:unset;cursor:pointer;padding:11px 12px;border-radius:12px;color:var(--mut);font-weight:600;font-size:14px;display:flex;gap:11px;align-items:center;transition:.18s}
+nav button i{font-style:normal;width:20px;text-align:center;flex:0 0 20px}
+nav button:hover{background:var(--card2);color:var(--txt)}
+nav button.on{background:linear-gradient(90deg,rgba(29,163,75,.26),rgba(29,163,75,.06));color:#fff;box-shadow:inset 3px 0 0 var(--grn2)}
+.sidefoot{padding:16px 10px 0;color:var(--mut);font-size:12.5px;display:grid;gap:8px}
+main{flex:1;padding:26px 28px 48px;min-width:0;max-width:1240px;margin:0 auto;width:100%;animation:fade .3s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+.top{display:flex;align-items:center;gap:12px}
+#burger,#collapse{all:unset;cursor:pointer;font-size:17px;padding:8px 12px;background:var(--card);border:1px solid var(--line);border-radius:11px;color:var(--txt)}
+h1{font-size:27px;margin:0;letter-spacing:-.4px}h2{font-size:17.5px;margin:26px 0 12px;letter-spacing:-.2px}
+.sub{color:var(--mut);margin:5px 0 18px;font-size:14px}
+.aviso{background:rgba(245,184,76,.09);border:1px solid rgba(245,184,76,.35);color:#f3d9a4;border-radius:14px;padding:13px 16px;font-size:13.5px;margin-bottom:20px;line-height:1.55}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:14px}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--r);padding:19px;box-shadow:0 10px 28px rgba(0,0,0,.35)}
+.card .n{font-size:30px;font-weight:800;letter-spacing:-.6px}.card .l{color:var(--mut);font-size:13px;margin-top:3px}
+.card.red,.card.grn{border-top:3px solid var(--grn)}
+.kpi-ic{font-size:19px;margin-bottom:8px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
+table{width:100%;border-collapse:collapse}
+th,td{padding:12px 14px;text-align:left;font-size:14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}tbody tr:hover{background:rgba(29,163,75,.05)}
+th{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.7px;font-weight:700}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#1a211a;border:1px solid var(--line);color:var(--mut)}
+.badge.ok{color:#7ee2a8;border-color:rgba(46,224,111,.4)}.badge.warn{color:#f3d9a4;border-color:rgba(245,184,76,.4)}.badge.red{color:#ffa3a3;border-color:rgba(255,107,107,.4)}
+.btn{all:unset;cursor:pointer;background:linear-gradient(180deg,var(--grn2),var(--grn));color:#04150a;font-weight:750;padding:10px 17px;border-radius:12px;font-size:14px;display:inline-block;transition:.18s;text-align:center}
+.btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
-.btn.sm{padding:6px 10px;font-size:12.5px;border-radius:8px}
-.acoes{display:flex;gap:6px;flex-wrap:wrap}
-form{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-label{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:650}
+.btn.ghost:hover{border-color:var(--grn);color:#7ee2a8}
+.btn.sm{padding:6px 11px;font-size:12.5px;border-radius:9px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.acoes{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+form{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+label{display:grid;gap:7px;font-size:13px;color:var(--mut);font-weight:600}
 label.full{grid-column:1/-1}
-input,select,textarea{background:#081020;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:11px 12px;font:inherit;font-size:14.5px;width:100%}
-textarea{min-height:90px;resize:vertical}
+input,select,textarea{background:#0a0d0a;border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:11px 13px;font:inherit;font-size:14.5px;width:100%;transition:border-color .15s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--grn);box-shadow:0 0 0 3px rgba(29,163,75,.18)}
+textarea{min-height:95px;resize:vertical}
 .checks{display:flex;gap:14px;flex-wrap:wrap;color:var(--txt);font-weight:600}
 .checks label{display:flex;align-items:center;gap:6px;color:var(--txt)}
-.checks input{width:auto}
-.vazio{color:var(--mut);background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:26px;text-align:center}
+.checks input{width:auto;accent-color:var(--grn)}
+.vazio{color:var(--mut);background:var(--card);border:1px dashed var(--line);border-radius:var(--r);padding:30px;text-align:center;line-height:1.6}
 .capa{width:100%;max-height:240px;object-fit:cover;border-radius:14px;border:1px solid var(--line)}
 .prev{background:#fff;color:#111;border-radius:16px;padding:20px}
-.prev .badge{background:#e8f5ee;color:#00713A;border:0}
-dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:16px;max-width:640px;width:92vw;padding:20px}
-dialog::backdrop{background:rgba(0,0,0,.7)}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#12224a;border:1px solid var(--line);padding:12px 18px;border-radius:12px;font-weight:700;display:none;z-index:9}
-@media print{aside,.top,.sub,.aviso,#filtros,#finsc,.acoes,.noprint{display:none!important}main{max-width:none;padding:0}body{background:#fff;color:#000}table{background:#fff;border-color:#999}th,td{border-color:#bbb;color:#000;font-size:11px;padding:6px}th{color:#333}}
-@media(max-width:820px){
- aside{position:fixed;left:0;top:0;z-index:8;transform:translateX(-105%);transition:.25s}
- aside.open{transform:none;box-shadow:0 0 60px rgba(0,0,0,.7)}
- #burger{display:block}form{grid-template-columns:1fr}main{padding:16px}
- .tw{overflow-x:auto}table{min-width:620px}
+.prev .badge{background:#e8f5ee;color:#00713a;border:0}
+dialog{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:18px;max-width:660px;width:94vw;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(3px)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#12240f;border:1px solid rgba(46,224,111,.45);color:#d9ffe4;padding:13px 19px;border-radius:13px;font-weight:650;display:none;z-index:99;box-shadow:0 16px 40px rgba(0,0,0,.5);max-width:92vw;text-align:center}
+.chart{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.chart h3{margin:0 0 4px;font-size:15px}.chart .sub{margin:0 0 12px;font-size:12.5px}
+.bar-row{display:grid;grid-template-columns:110px 1fr 44px;gap:10px;align-items:center;font-size:12.5px;color:var(--mut);margin:7px 0}
+.bar{height:10px;background:#1a211a;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--grnd),var(--grn2));border-radius:99px;transition:width .5s}
+.evcard{display:grid;gap:6px}.evcard .t{font-weight:800;font-size:16px}
+.tl{border-left:2px solid var(--line);margin-left:8px;padding-left:20px;display:grid;gap:16px}
+.tl div{position:relative;font-size:14px}.tl div::before{content:"";position:absolute;left:-27px;top:4px;width:11px;height:11px;border-radius:50%;background:var(--grn2);box-shadow:0 0 0 4px rgba(29,163,75,.18)}
+.tl small{color:var(--mut);display:block;margin-top:2px}
+.pager{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--mut);font-size:13px}
+@media print{aside,.top,.sub,.aviso,#filtros,#finsc,.acoes,.noprint{display:none!important}main{max-width:none;padding:0}body{background:#fff;color:#000}.tw{border-color:#999}th,td{border-color:#bbb;color:#000;font-size:11px;padding:6px}th{color:#333}}
+@media(max-width:860px){
+ aside{position:fixed;left:0;top:0;transform:translateX(-105%)}
+ aside.open{transform:none;box-shadow:0 0 70px rgba(0,0,0,.75)}
+ #collapse{display:none}form{grid-template-columns:1fr}main{padding:18px 15px 40px}
+ table{min-width:600px}h1{font-size:23px}
 }
 </style>
 </head>
@@ -65,10 +88,10 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 <aside id="side">
  <div class="logo">NATURE'S <span>PRIME</span> RUN<small>ÁREA ADMINISTRATIVA</small></div>
  <nav id="menu"></nav>
- <p style="color:var(--mut);font-size:12px;padding:12px 10px"><a href="./">← Ver site público</a></p>
+ <div class="sidefoot"><a href="./">← Ver site público</a><a href="atleta.html">Área do atleta</a></div>
 </aside>
 <main>
- <div class="top"><button id="burger" aria-label="Menu">☰</button><h1 id="titulo">Dashboard</h1></div>
+ <div class="top"><button id="burger" aria-label="Menu">☰</button><button id="collapse" aria-label="Recolher menu" title="Recolher/expandir menu">⇤</button><h1 id="titulo">Visão geral</h1></div>
  <p class="sub" id="subtitulo"></p>
  <div class="aviso" id="avisoModo"><strong>Modo local:</strong> conectando ao servidor…</div>
  <section id="view"></section>
@@ -95,7 +118,7 @@ async function conectar(){
 }
 function mostrarLogin(){
  const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(3,7,18,.94);display:flex;align-items:center;justify-content:center;z-index:99";
- o.innerHTML='<form id="flogin" style="background:#0b1226;border:1px solid #1e293b;border-radius:16px;padding:28px;width:min(92vw,360px);color:#fff"><h2 style="margin:0 0 6px">Área ADM</h2><p style="color:#94a3b8;margin:0 0 16px">Nature\'s Prime Run — acesso do dono</p><input type="password" name="senha" placeholder="Senha ADM" required style="width:100%;padding:12px;border-radius:10px;border:1px solid #334155;background:#020617;color:#fff;box-sizing:border-box"><p id="elogin" style="color:#f87171;min-height:20px"></p><button style="width:100%;padding:12px;border:0;border-radius:10px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer">Entrar</button></form>';
+ o.innerHTML='<form id="flogin" style="background:#10140f;border:1px solid #22281f;border-radius:16px;padding:28px;width:min(92vw,360px);color:#fff"><h2 style="margin:0 0 6px">Área ADM</h2><p style="color:#94a3b8;margin:0 0 16px">Nature\'s Prime Run — acesso do dono</p><input type="password" name="senha" placeholder="Senha ADM" required style="width:100%;padding:12px;border-radius:10px;border:1px solid #334155;background:#0a0d0a;color:#fff;box-sizing:border-box"><p id="elogin" style="color:#f87171;min-height:20px"></p><button style="width:100%;padding:12px;border:0;border-radius:10px;background:linear-gradient(180deg,#25c95e,#1da34b);color:#04150a;color:#fff;font-weight:700;cursor:pointer">Entrar</button></form>';
  document.body.appendChild(o);
  o.querySelector("#flogin").onsubmit=async e=>{e.preventDefault();
   const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({senha:new FormData(e.target).get("senha")})});
@@ -144,20 +167,26 @@ function statusAuto(e){
  return e.status;
 }
 const MENUS=[
- ["dashboard","Dashboard","Visão geral da equipe e dos eventos"],
- ["criar","Criar evento","Cadastre um novo evento da equipe"],
- ["eventos","Gerenciar eventos","Editar, duplicar, publicar e encerrar eventos"],
- ["inscricoes","Gerenciar inscrições","Atletas inscritos por evento, pagamentos e exportações"],
- ["atletas","Lista de atletas","Atletas a partir das inscrições"],
- ["vagas","Controle de vagas","Ocupação de vagas por evento"],
- ["financeiro","Financeiro","Recebido, pendente, pagamentos e comprovantes por evento"],
- ["kits","Kits e camisetas","Demanda de camisetas por tamanho"],
- ["comunicacao","Comunicação","Avisos aos atletas com histórico e status de envio"],
- ["mercadopago","Mercado Pago","Transações Pix/cartão, aprovados, pendentes, rejeitados e duplicados"],
- ["relatorios","Relatórios","Exportar dados em CSV"],
- ["config","Configurações","Dados da equipe e cópia de segurança"]];
+ ["dashboard","Visão geral","Resumo da equipe, eventos, inscrições e financeiro","◈"],
+ ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
+ ["eventos","Eventos e corridas","Criar, editar, publicar, vagas e kits dos eventos","🏁"],
+ ["inscricoes","Inscrições","Atletas inscritos por evento, pagamentos e exportações","✎"],
+ ["financeiro","Financeiro","Recebido, pendente e relação de pagamentos","R$"],
+ ["mercadopago","Pagamentos","Mercado Pago: Pix/cartão, aprovados, pendentes, rejeitados","▣"],
+ ["comprovantes","Comprovantes","Comprovantes registrados nas inscrições","▤"],
+ ["resultados","Resultados","Eventos finalizados e resultados publicados","★"],
+ ["equipes","Equipes","Equipes presentes nas inscrições","⚑"],
+ ["patrocinadores","Patrocinadores","Parceiros e patrocinadores da equipe","◆"],
+ ["comunicacao","Comunicação","Avisos aos atletas com histórico e status de envio","✉"],
+ ["relatorios","Relatórios","Exportar dados em CSV/Excel","▦"],
+ ["config","Configurações","Dados da equipe e cópia de segurança","⚙"],
+ ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
+ ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
+ ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
+const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
 let tela="dashboard",editando=null;
-$("#menu").innerHTML=MENUS.map(m=>`<button data-t="${m[0]}">${m[1]}</button>`).join("");
+$("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
+$("#collapse").onclick=()=>$("#side").classList.toggle("mini");
 $("#menu").onclick=e=>{const b=e.target.closest("button");if(!b)return;ir(b.dataset.t)};
 $("#burger").onclick=()=>$("#side").classList.toggle("open");
 function ir(t){tela=t;$("#side").classList.remove("open");
@@ -167,25 +196,77 @@ function ir(t){tela=t;$("#side").classList.remove("open");
 const vazio=m=>`<div class="vazio">${m}</div>`;
 const VIEWS={
 dashboard(){
+ normalizarInscricoes();
  const hoje=new Date().toISOString().slice(0,10);
  const ev=DB.eventos,ins=DB.inscricoes.filter(i=>i.status!=="Cancelada");
  const pend=ins.filter(i=>i.pagamento!=="Confirmado"),conf=ins.filter(i=>i.pagamento==="Confirmado");
+ const atletas=[...new Map(ins.map(i=>[soDigitos(i.cpf)||(i.email||i.nome).toLowerCase(),i])).values()];
  const prox=ev.filter(e=>e.data>=hoje&&e.status!=="Cancelado").sort((a,b)=>a.data<b.data?-1:1);
- const andamento=ev.filter(e=>e.data===hoje&&e.status!=="Cancelado");
- const cards=[["Total de eventos",ev.length],["Eventos em andamento (hoje)",andamento.length],
- ["Próximos eventos",prox.length],["Total de inscritos",ins.length],
- ["Pagamentos pendentes",pend.length],["Pagamentos confirmados",conf.length],
- ["Vagas disponíveis",ev.reduce((s,e)=>s+vagasRestantes(e),0)],
- ["Resumo financeiro (confirmado)",brl(conf.reduce((s,i)=>s+(+i.valor||0),0))]];
- $("#view").innerHTML=`<div class="grid">${cards.map((c,i)=>`<div class="card ${i===7?"red":""}"><div class="n">${c[1]}</div><div class="l">${c[0]}</div></div>`).join("")}</div>
- <h2>Próximos eventos</h2>${prox.length?`<div class="tw"><table><tr><th>Evento</th><th>Data</th><th>Cidade</th><th>Status</th><th>Inscritos</th></tr>
- ${prox.map(e=>`<tr><td><strong>${esc(e.nome)}</strong></td><td>${fdata(e.data)}</td><td>${esc(e.cidade||e.local||"—")}</td><td>${badge(statusAuto(e))}</td><td>${inscritosDe(e.id).length}</td></tr>`).join("")}</table></div>`
- :vazio("Nenhum evento cadastrado ainda. Use <strong>Criar evento</strong> para começar.")}`;
+ const recebido=conf.reduce((x,i)=>x+(+i.valor||0),0),aReceber=pend.reduce((x,i)=>x+(+i.valor||0),0);
+ const kpis=[["♟","Total de atletas",atletas.length],["●","Atletas ativos",atletas.length],
+  ["🏁","Total de eventos",ev.length],["✎","Inscrições realizadas",ins.length],
+  ["◐","Inscrições pendentes",pend.length],["✓","Pagamentos confirmados",conf.length],
+  ["R$","Valores recebidos",brl(recebido)],["◔","Valores pendentes",brl(aReceber)]];
+ // gráficos reais
+ const meses={};ins.forEach(i=>{const m=String(i.criadoEm||"").slice(0,7);if(m)meses[m]=(meses[m]||0)+1});
+ const receitaMes={};conf.forEach(i=>{const m=String(i.pagamentoConfirmadoEm||i.criadoEm||"").slice(0,7);if(m)receitaMes[m]=(receitaMes[m]||0)+(+i.valor||0)});
+ const barras=(obj,fmt)=>{const ks=Object.keys(obj).sort().slice(-8);if(!ks.length)return vazio("Sem dados ainda para este gráfico.");
+  const max=Math.max(...ks.map(k=>obj[k]),1);
+  return ks.map(k=>`<div class="bar-row"><span>${esc(k.split("-").reverse().join("/"))}</span><span class="bar"><i style="width:${Math.round(obj[k]/max*100)}%"></i></span><strong>${fmt?fmt(obj[k]):obj[k]}</strong></div>`).join("")};
+ const porEvento={};ev.forEach(e=>{const n=inscritosDe(e.id).filter(i=>i.status!=="Cancelada").length;if(n)porEvento[e.nome.slice(0,26)]=n});
+ const barrasEv=()=>{const ks=Object.keys(porEvento);if(!ks.length)return vazio("Sem inscrições por evento ainda.");
+  const max=Math.max(...ks.map(k=>porEvento[k]),1);
+  return ks.map(k=>`<div class="bar-row"><span>${esc(k)}</span><span class="bar"><i style="width:${Math.round(porEvento[k]/max*100)}%"></i></span><strong>${porEvento[k]}</strong></div>`).join("")};
+ const ativ=[];
+ ins.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))).slice(0,5)
+  .forEach(i=>ativ.push([i.criadoEm,"Nova inscrição — "+esc(i.nome),"nº "+i.numero+" · "+esc(i.pagamento)]));
+ conf.filter(i=>i.pagamentoConfirmadoEm).sort((a,b)=>String(b.pagamentoConfirmadoEm).localeCompare(String(a.pagamentoConfirmadoEm))).slice(0,4)
+  .forEach(i=>ativ.push([i.pagamentoConfirmadoEm,"Pagamento confirmado — "+esc(i.nome),brl(i.valor)]));
+ DB.inscricoes.filter(i=>i.status==="Cancelada"&&i.canceladoEm).slice(0,3)
+  .forEach(i=>ativ.push([i.canceladoEm,"Inscrição cancelada — "+esc(i.nome),"nº "+i.numero]));
+ (DB.comunicacoes||[]).slice(-3).forEach(c=>ativ.push([c.criadoEm,"Comunicação preparada — "+esc(c.tipoRotulo||c.tipo),esc(c.status)]));
+ ativ.sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
+ $("#view").innerHTML=`
+ <div class="acoes" style="margin-bottom:18px">
+  <button class="btn sm" onclick="ir('criar')">＋ Criar evento</button>
+  <button class="btn ghost sm" onclick="ir('inscricoes')">Cadastrar atleta / inscrição</button>
+  <button class="btn ghost sm" onclick="ir('inscricoes')">Consultar inscrições</button>
+  <button class="btn ghost sm" onclick="ir('financeiro')">Confirmar pagamento</button>
+  <button class="btn ghost sm" onclick="ir('comunicacao')">Enviar comunicação</button>
+  <button class="btn ghost sm" onclick="ir('relatorios')">Gerar relatório</button>
+ </div>
+ <div class="grid">${kpis.map((c,i)=>`<div class="card ${i>=6?"grn":""}"><div class="kpi-ic">${c[0]}</div><div class="n">${c[2]}</div><div class="l">${c[1]}</div></div>`).join("")}</div>
+ <h2>Gráficos</h2>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+  <div class="chart"><h3>Evolução das inscrições</h3><p class="sub">Inscrições por mês (dados reais)</p>${barras(meses)}</div>
+  <div class="chart"><h3>Inscrições por evento</h3><p class="sub">Atletas ativos por evento</p>${barrasEv()}</div>
+  <div class="chart"><h3>Receitas por mês</h3><p class="sub">Pagamentos confirmados</p>${barras(receitaMes,v=>brl(v))}</div>
+  <div class="chart"><h3>Pendentes × confirmados</h3><p class="sub">Situação dos pagamentos</p>
+   ${ins.length?`<div class="bar-row"><span>Confirmados</span><span class="bar"><i style="width:${Math.round(conf.length/ins.length*100)}%"></i></span><strong>${conf.length}</strong></div>
+   <div class="bar-row"><span>Pendentes</span><span class="bar"><i style="width:${Math.round(pend.length/ins.length*100)}%;background:linear-gradient(90deg,#b97e1e,#f5b84c)"></i></span><strong>${pend.length}</strong></div>`
+   :vazio("Sem inscrições ainda.")}</div>
+ </div>
+ <h2>Próximos eventos</h2>
+ ${prox.length?`<div class="grid">${prox.slice(0,6).map(e=>`<div class="card evcard">
+   <span class="t">${esc(e.nome)}</span>
+   <span class="sub" style="margin:0">📅 ${fdata(e.data)}${e.horario?" às "+esc(e.horario):""} · 📍 ${esc(e.cidade||e.local||"—")}</span>
+   <span>${badge(statusAuto(e))}</span>
+   <span class="sub" style="margin:0">${inscritosDe(e.id).filter(i=>i.status!=="Cancelada").length} inscritos · ${(+e.vagas||0)?vagasRestantes(e)+" vagas restantes":"vagas não informadas"}</span>
+   <span class="acoes"><button class="btn ghost sm" onclick="editar('${e.id}')">Gerenciar</button>
+   <button class="btn ghost sm" onclick="FILT.eventoId='${e.id}';ir('inscricoes')">Inscrições</button></span></div>`).join("")}</div>`
+ :vazio("Nenhum evento próximo cadastrado. Use <strong>Criar evento</strong> para começar.")}
+ <h2>Atividades recentes</h2>
+ ${ativ.length?`<div class="card"><div class="tl">${ativ.slice(0,10).map(a=>`<div>${a[1]}<small>${fdataHora(a[0])} · ${a[2]}</small></div>`).join("")}</div></div>`
+ :vazio("Nenhuma atividade registrada ainda — inscrições, pagamentos e comunicações aparecem aqui.")}`;
 },
 criar(){formEvento(editando?DB.eventos.find(e=>e.id===editando):null)},
 eventos(){
  if(!DB.eventos.length){$("#view").innerHTML=vazio("Nenhum evento cadastrado ainda.")+`<p style="text-align:center"><button class="btn" onclick="ir('criar')">Criar evento</button></p>`;return}
- $("#view").innerHTML=`<div class="tw"><table><tr><th>Evento</th><th>Data</th><th>Status</th><th>Vagas</th><th>Ações</th></tr>
+ $("#view").innerHTML=`<div class="acoes" style="margin-bottom:14px">
+  <button class="btn sm" onclick="ir('criar')">＋ Criar evento</button>
+  <button class="btn ghost sm" onclick="ir('vagas')">Controle de vagas</button>
+  <button class="btn ghost sm" onclick="ir('kits')">Kits e camisetas</button></div>
+ <div class="tw"><table><tr><th>Evento</th><th>Data</th><th>Status</th><th>Vagas</th><th>Ações</th></tr>
  ${DB.eventos.slice().sort((a,b)=>a.data<b.data?-1:1).map(e=>`<tr>
   <td><strong>${esc(e.nome)}</strong><br><small style="color:var(--mut)">${esc(e.cidade||"")} · ${esc((e.distancias||[]).join(", "))}</small></td>
   <td>${fdata(e.data)}${e.horario?"<br>"+esc(e.horario):""}</td><td>${badge(statusAuto(e))}</td>
@@ -441,6 +522,40 @@ async mercadopago(){
  <tbody id="mpCorpo">${(d.transacoes||[]).map(linha).join("")||'<tr><td colspan="6">Nenhuma transação ainda.</td></tr>'}</tbody></table></div>
  <p class="sub">Confirmação automática só após consulta à API do Mercado Pago (webhook assinado). Retorno à página de sucesso nunca aprova pagamento.</p>`;
  window._mpLinha=linha;
+},
+comprovantes(){
+ normalizarInscricoes();
+ const lista=DB.inscricoes.filter(i=>(i.comprovante||"").trim());
+ $("#view").innerHTML=lista.length?`<div class="tw"><table><tr><th>Nº</th><th>Atleta</th><th>Evento</th><th>Valor</th><th>Situação</th><th>Comprovante</th></tr>
+ ${lista.map(i=>{const e=DB.eventos.find(x=>x.id===i.eventoId);const c=i.comprovante.trim();
+  return`<tr><td>${i.numero}</td><td>${esc(i.nome)}</td><td>${esc(e?e.nome:"—")}</td><td>${brl(i.valor)}</td>
+  <td><span class="badge ${i.pagamento==="Confirmado"?"ok":"warn"}">${esc(i.pagamento)}</span></td>
+  <td>${/^https?:\/\//i.test(c)?`<a href="${esc(c)}" target="_blank" rel="noopener">Abrir comprovante</a>`:esc(c)}</td></tr>`}).join("")}</table></div>`
+ :vazio("Nenhum comprovante registrado ainda. Comprovantes informados nas inscrições aparecem aqui.");
+},
+resultados(){
+ const fin=DB.eventos.filter(e=>statusAuto(e)==="Finalizado"||e.data<new Date().toISOString().slice(0,10));
+ $("#view").innerHTML=fin.length?`<div class="grid">${fin.map(e=>`<div class="card evcard">
+  <span class="t">${esc(e.nome)}</span><span class="sub" style="margin:0">📅 ${fdata(e.data)} · 📍 ${esc(e.cidade||e.local||"—")}</span>
+  <span>${badge(statusAuto(e))}</span>
+  <span class="sub" style="margin:0">${inscritosDe(e.id).filter(i=>i.status!=="Cancelada").length} inscritos</span>
+  <span class="acoes"><button class="btn ghost sm" onclick="FILT.eventoId='${e.id}';ir('inscricoes')">Ver inscritos</button></span></div>`).join("")}</div>
+  <p class="sub">Resultados oficiais com tempos são publicados na seção Resultados do site público.</p>`
+ :vazio("Nenhum evento finalizado ainda. Eventos concluídos aparecem aqui.");
+},
+equipes(){
+ normalizarInscricoes();
+ const mapa={};
+ DB.inscricoes.filter(i=>i.status!=="Cancelada").forEach(i=>{const eq=(i.equipe||"Sem equipe informada").trim()||"Sem equipe informada";
+  mapa[eq]=mapa[eq]||{atletas:new Set(),insc:0};mapa[eq].atletas.add((i.email||i.nome).toLowerCase());mapa[eq].insc++});
+ const linhas=Object.entries(mapa).sort((a,b)=>b[1].insc-a[1].insc);
+ $("#view").innerHTML=linhas.length?`<div class="tw"><table><tr><th>Equipe</th><th>Atletas</th><th>Inscrições ativas</th></tr>
+ ${linhas.map(([eq,d])=>`<tr><td><strong>${esc(eq)}</strong></td><td>${d.atletas.size}</td><td>${d.insc}</td></tr>`).join("")}</table></div>`
+ :vazio("Nenhuma equipe ainda — as equipes nascem das inscrições registradas.");
+},
+patrocinadores(){
+ $("#view").innerHTML=vazio("Nenhum patrocinador cadastrado neste painel ainda.<br>Parcerias fechadas podem ser registradas aqui em uma próxima etapa — nenhum dado fictício é exibido.")
+ +`<p style="text-align:center"><button class="btn ghost" onclick="ir('config')">Ver dados da equipe</button></p>`;
 },
 relatorios(){
  $("#view").innerHTML=`<div class="card"><h2 style="margin-top:0">Exportar CSV</h2>
