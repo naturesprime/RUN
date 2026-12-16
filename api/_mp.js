@@ -40,7 +40,7 @@ async function criarPix({ valor, descricao, email, nome, cpf, transacaoId, expir
   });
 }
 // Cartão de crédito + parcelamento via Checkout Pro (preferência oficial).
-async function criarPreferencia({ valor, descricao, email, transacaoId, notificationUrl, backUrl }) {
+async function criarPreferencia({ valor, descricao, email, transacaoId, notificationUrl, backUrl, somentePix }) {
   return mpFetch('/checkout/preferences', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': transacaoId },
@@ -51,7 +51,9 @@ async function criarPreferencia({ valor, descricao, email, transacaoId, notifica
       notification_url: notificationUrl,
       back_urls: { success: backUrl, pending: backUrl, failure: backUrl },
       auto_return: 'approved',
-      payment_methods: { excluded_payment_types: [{ id: 'ticket' }], installments: 12 },
+      payment_methods: somentePix
+        ? { default_payment_method_id: 'pix', excluded_payment_types: [{ id: 'credit_card' }, { id: 'debit_card' }, { id: 'ticket' }, { id: 'atm' }, { id: 'prepaid_card' }] }
+        : { excluded_payment_types: [{ id: 'ticket' }], installments: 12 },
     }),
   });
 }

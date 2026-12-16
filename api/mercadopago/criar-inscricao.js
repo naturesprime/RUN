@@ -62,11 +62,22 @@ module.exports = async (req, res) => {
     const origem = 'https://' + (req.headers.host || 'natures-prime-run.vercel.app');
     try {
       if (metodo === 'pix') {
-        const p = await mp.criarPix({ valor, descricao: 'Inscrição ' + evento.nome, email: inscricao.email,
-          nome: inscricao.nome, cpf, transacaoId, expiraEm, notificationUrl: origem + '/api/mercadopago/webhook' });
-        const td = (p.point_of_interaction && p.point_of_interaction.transaction_data) || {};
-        reg.mpPaymentId = String(p.id); reg.qrCodeBase64 = td.qr_code_base64 || null; reg.pixCopiaCola = td.qr_code || null;
-        inscricao.mpPaymentId = reg.mpPaymentId;
+        try {
+          const p = await mp.criarPix({ valor, descricao: 'Inscrição ' + evento.nome, email: inscricao.email,
+            nome: inscricao.nome, cpf, transacaoId, expiraEm, notificationUrl: origem + '/api/mercadopago/webhook' });
+          const td = (p.point_of_interaction && p.point_of_interaction.transaction_data) || {};
+          reg.mpPaymentId = String(p.id); reg.qrCodeBase64 = td.qr_code_base64 || null; reg.pixCopiaCola = td.qr_code || null;
+          inscricao.mpPaymentId = reg.mpPaymentId;
+        } catch (ePix) {
+          // Aplicação Checkout Pro recusa Pix direto (Unauthorized use of live
+          // credentials): gera Pix pela página oficial do Mercado Pago.
+          console.error('Pix direto recusado, usando Checkout Pro Pix:', ePix.message);
+          const pref = await mp.criarPreferencia({ valor, descricao: 'Inscrição ' + evento.nome, email: inscricao.email,
+            transacaoId, notificationUrl: origem + '/api/mercadopago/webhook', somentePix: true,
+            backUrl: origem + '/inscricao.html?transacao=' + transacaoId });
+          reg.mpPreferenceId = String(pref.id); reg.checkoutUrl = pref.init_point || pref.sandbox_init_point || null;
+          if (!reg.checkoutUrl) throw ePix;
+        }
       } else {
         const pref = await mp.criarPreferencia({ valor, descricao: 'Inscrição ' + evento.nome, email: inscricao.email,
           transacaoId, notificationUrl: origem + '/api/mercadopago/webhook',

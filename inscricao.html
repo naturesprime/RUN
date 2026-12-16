@@ -86,7 +86,7 @@ function mostrarPagamento(r){
   +(r.qrCodeBase64?'<img class="qr" alt="QR Code Pix" src="data:image/png;base64,'+r.qrCodeBase64+'">':"")
   +(r.pixCopiaCola?'<label>Pix Copia e Cola<code class="copia" id="copia">'+esc(r.pixCopiaCola)+'</code></label>'
     +'<button class="btn ghost" onclick="navigator.clipboard.writeText(document.getElementById(\'copia\').textContent);this.textContent=\'Copiado!\'">Copiar código Pix</button>':"")
-  +(r.checkoutUrl?'<p><a class="btn" style="text-align:center;text-decoration:none" href="'+esc(r.checkoutUrl)+'">Pagar com cartão no Mercado Pago</a></p>':"")
+  +(r.checkoutUrl?'<p><a class="btn" style="text-align:center;text-decoration:none" href="'+esc(r.checkoutUrl)+'">Pagar no Mercado Pago</a></p>':"")
   +'<p class="sub">Assim que o Mercado Pago confirmar, esta página atualiza sozinha. Guarde o código da transação: <code>'+esc(r.transacaoId)+"</code></p>";
  clearInterval(timer);timer=setInterval(consultar,5000);consultar();
 }
