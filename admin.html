@@ -112,17 +112,20 @@ const $=s=>document.querySelector(s);
 const KEY="npr_admin_v1";
 let DB=JSON.parse(localStorage.getItem(KEY)||"null")||{eventos:[],inscricoes:[],comunicacoes:[],config:{equipe:"Nature's Prime Run",email:"",whatsapp:""}};
 DB.comunicacoes=DB.comunicacoes||[];DB.auditoria=DB.auditoria||[];
+const PATROCINADORES_PADRAO=[{id:"pat-naturesprime",nome:"Nature's Prime",instagram:"@naturesprimeoficial",link:"https://www.instagram.com/naturesprimeoficial/",descricao:"Loja parceira da equipe"},{id:"pat-salomaoocar",nome:"Salomão Car",instagram:"@salomaoocar",link:"https://www.instagram.com/salomaoocar/",descricao:"Parceiro da equipe"}];
+function garantirPatrocinadores(){if(!Array.isArray(DB.patrocinadores))DB.patrocinadores=JSON.parse(JSON.stringify(PATROCINADORES_PADRAO))}
 let ONLINE=false;
 const save=()=>{localStorage.setItem(KEY,JSON.stringify(DB));if(ONLINE)fetch("/api/dados",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(DB)}).then(r=>{if(!r.ok)toast("Erro ao salvar no servidor")}).catch(()=>toast("Sem conexão com o servidor"))};
 async function conectar(){
  try{
   const r=await fetch("/api/dados");const d=await r.json();
   if(d.publico){mostrarLogin();return}
-  DB=d;DB.comunicacoes=DB.comunicacoes||[];DB.auditoria=DB.auditoria||[];ONLINE=true;localStorage.setItem(KEY,JSON.stringify(DB));
+  DB=d;DB.comunicacoes=DB.comunicacoes||[];DB.auditoria=DB.auditoria||[];garantirPatrocinadores();ONLINE=true;localStorage.setItem(KEY,JSON.stringify(DB));
   document.getElementById("avisoModo").innerHTML="<strong>Conectado:</strong> login do dono ativo e dados salvos no banco do servidor (Vercel Blob). Eventos publicados aparecem na página pública.";
   ir("dashboard");
  }catch(e){document.getElementById("avisoModo").innerHTML="<strong>Modo local (GitHub Pages):</strong> sem servidor aqui; abra o painel pelo endereço da Vercel para login e banco reais."}
 }
+function removerPatrocinador(id){if(!confirm("Remover este patrocinador?"))return;DB.patrocinadores=DB.patrocinadores.filter(p=>p.id!==id);save();ir("patrocinadores")}
 function mostrarLogin(){
  const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(245,247,243,.96);display:flex;align-items:center;justify-content:center;z-index:99";
  o.innerHTML='<form id="flogin" style="background:#FFFFFF;border:1px solid #E8ECE5;border-radius:16px;padding:28px;width:min(92vw,360px);color:#171A18;box-shadow:0 24px 60px rgba(23,26,24,.14)"><h2 style="margin:0 0 6px">Área ADM</h2><p style="color:#5A635A;margin:0 0 16px">Nature\'s Prime Run — acesso do dono</p><input type="password" name="senha" placeholder="Senha ADM" required style="width:100%;padding:12px;border-radius:10px;border:1px solid #E8ECE5;background:#FFFFFF;color:#171A18;box-sizing:border-box"><p id="elogin" style="color:#C0392B;min-height:20px"></p><button style="width:100%;padding:12px;border:0;border-radius:10px;background:#8BCB35;color:#171A18;font-weight:700;cursor:pointer">Entrar</button></form>';
@@ -566,8 +569,17 @@ equipes(){
  :vazio("Nenhuma equipe ainda — as equipes nascem das inscrições registradas.");
 },
 patrocinadores(){
- $("#view").innerHTML=vazio("Nenhum patrocinador cadastrado neste painel ainda.<br>Parcerias fechadas podem ser registradas aqui em uma próxima etapa — nenhum dado fictício é exibido.")
- +`<p style="text-align:center"><button class="btn ghost" onclick="ir('config')">Ver dados da equipe</button></p>`;
+ garantirPatrocinadores();
+ const linhas=DB.patrocinadores.map(p=>`<tr><td><strong>${esc(p.nome)}</strong></td><td>${p.instagram?`<a href="${esc(p.link||"#")}" target="_blank" rel="noopener">${esc(p.instagram)}</a>`:"—"}</td><td>${esc(p.descricao||"")}</td><td><button class="btn ghost" onclick="removerPatrocinador('${p.id}')">Remover</button></td></tr>`).join("");
+ $("#view").innerHTML=(DB.patrocinadores.length?`<div class="tw"><table><tr><th>Patrocinador</th><th>Instagram</th><th>Descrição</th><th></th></tr>${linhas}</table></div>`:vazio("Nenhum patrocinador cadastrado."))
+ +`<div class="card"><h2 style="margin-top:0">Cadastrar patrocinador</h2>
+ <form id="fpat"><input name="nome" placeholder="Nome" required style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
+ <input name="instagram" placeholder="@instagram" style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
+ <input name="descricao" placeholder="Descrição (opcional)" style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
+ <button class="btn">Cadastrar</button></form></div>`;
+ $("#fpat").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const ig=(f.get("instagram")||"").trim();
+  DB.patrocinadores.push({id:"pat-"+Date.now(),nome:f.get("nome").trim(),instagram:ig,link:ig?"https://www.instagram.com/"+ig.replace(/^@/,"")+"/":"",descricao:(f.get("descricao")||"").trim()});
+  save();toast("Patrocinador cadastrado");ir("patrocinadores")};
 },
 relatorios(){
  $("#view").innerHTML=`<div class="card"><h2 style="margin-top:0">Exportar CSV</h2>
