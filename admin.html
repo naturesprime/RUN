@@ -134,14 +134,14 @@ async function carregarPropostas(){
   if(!r.ok)throw new Error(d.erro||"erro");
   const lista=d.propostas||[];
   if(!lista.length){box.innerHTML='<p class="sub">Nenhuma proposta recebida ainda. Elas chegam pelo botão “Quero patrocinar” do site.</p>';return}
-  const rot={nova:"Nova",lida:"Lida",contatada:"Contatada"};
+  const rot={nova:"Nova",lida:"Lida",contatada:"Contatada","aceita-aguardando-pagamento":"Aceita — aguardando pagamento",paga:"Paga (1ª mensalidade)","aceita-pagamento-recusado":"Aceita — pagamento recusado",reembolsada:"Reembolsada"};
   box.innerHTML=`<div class="tw"><table><tr><th>Data</th><th>Nome / Empresa</th><th>Contato</th><th>Proposta</th><th>Status</th><th></th></tr>${
    lista.map(p=>{const dig=String(p.whatsapp||"").replace(/\D/g,"");const wa=dig?(dig.length<=11?"55"+dig:dig):"";
     return `<tr><td>${esc(fdataHora(p.criadoEm))}</td>
     <td><strong>${esc(p.nome)}</strong><br>${esc(p.empresa)}</td>
     <td>${wa?`<a href="https://wa.me/${wa}" target="_blank" rel="noopener">${esc(p.whatsapp)}</a>`:esc(p.whatsapp||"—")}${p.email?`<br><a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`:""}</td>
-    <td style="max-width:320px;white-space:pre-wrap">${esc(p.mensagem)}</td>
-    <td><span class="badge ${p.status==="nova"?"warn":"ok"}">${esc(rot[p.status]||p.status)}</span></td>
+    <td style="max-width:320px;white-space:pre-wrap">${esc(p.mensagem)}${p.valorPrimeiraMensalidade?`<br><strong>1ª mensalidade: ${brl(p.valorPrimeiraMensalidade)}</strong>${p.pagoEm?" · paga em "+esc(fdataHora(p.pagoEm)):""}${p.mpPaymentId?" · Mercado Pago #"+esc(p.mpPaymentId):""}`:""}${p.clausulaAtraso?`<br><span class="sub">${esc(p.clausulaAtraso)}</span>`:""}</td>
+    <td><span class="badge ${p.status==="paga"?"ok":p.status==="aceita-pagamento-recusado"||p.status==="reembolsada"?"red":"warn"}">${esc(rot[p.status]||p.status)}</span></td>
     <td style="white-space:nowrap">
      ${p.status!=="lida"?`<button class="btn ghost" onclick="marcarProposta('${p.id}','lida')">Marcar lida</button>`:""}
      ${p.status!=="contatada"?`<button class="btn ghost" onclick="marcarProposta('${p.id}','contatada')">Contatada</button>`:""}

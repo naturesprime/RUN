@@ -892,7 +892,13 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
 <dialog id="dlgPatrocinar" aria-label="Quero patrocinar a Nature's Prime Run" style="border:0;border-radius:18px;padding:0;width:min(94vw,520px);max-height:92vh">
   <form id="formPatrocinar" method="dialog" style="padding:26px 24px;color:#171A18;background:#fff">
     <h2 style="margin:0 0 6px;font-size:24px">Quero patrocinar</h2>
-    <p style="margin:0 0 18px;color:#5A635A">Conte pra gente quem você é e como quer apoiar a Nature's Prime Run. A equipe entra em contato pelo WhatsApp informado.</p>
+    <p style="margin:0 0 14px;color:#5A635A">Conte pra gente quem você é e como quer apoiar a Nature's Prime Run. A equipe entra em contato pelo WhatsApp informado.</p>
+    <div style="background:#F2F7EC;border:1px solid #CFE3BC;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:14px;line-height:1.55">
+      <strong style="font-size:16px">Proposta padrão: R$ 400,00/mês</strong><br>
+      De <strong>março a dezembro de 2027</strong> (10 meses), com <strong>logo da sua empresa na camisa oficial da equipe</strong>, divulgação no grupo com <strong>mais de 900 atletas</strong> no WhatsApp, posts e stories no Instagram @naturesprime_run, logo e link na área de patrocinadores do site e divulgação nos eventos da equipe.<br>
+      <span style="color:#5A635A">Atraso de mensalidade: multa de 2% sobre a mensalidade em atraso + juros de 1% ao mês, pro rata die.</span><br>
+      <a href="portfolio.html" target="_blank" rel="noopener" style="font-weight:700;color:#00713A">Ver / baixar o portfólio da equipe</a>
+    </div>
     <label style="display:block;margin-bottom:12px;font-weight:600">Seu nome *
       <input name="nome" required maxlength="120" autocomplete="name" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #CBD5C6;border-radius:10px;box-sizing:border-box;font:inherit"></label>
     <label style="display:block;margin-bottom:12px;font-weight:600">Empresa *
@@ -908,9 +914,11 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
       <input name="consentimento" type="checkbox" required style="margin-top:3px">
       <span>Autorizo a Nature's Prime Run a usar estes dados para entrar em contato sobre patrocínio, conforme a <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label>
     <p id="patrocinarMsg" role="status" style="display:none;margin:0 0 14px;padding:11px;border-radius:10px;font-size:14px"></p>
+    <p style="margin:0 0 12px;font-size:14px;color:#3C453C">Ao <strong>aceitar a proposta</strong>, você paga agora, pelo Mercado Pago (Pix ou cartão), <strong>só a 1ª mensalidade: R$ 400,00</strong>. Não há cobrança automática das demais mensalidades — elas são combinadas com a equipe. Atraso: multa de 2% + juros de 1% ao mês, pro rata die.</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
-      <button class="btn btn-blue" type="submit" id="btnEnviarPatrocinio">Enviar proposta</button>
-      <button class="btn" type="button" id="btnFecharPatrocinar" style="background:#EEF2EA;color:#171A18">Cancelar</button>
+      <button class="btn btn-blue" type="submit" id="btnAceitarPatrocinio">Aceitar proposta e pagar R$ 400,00</button>
+      <button class="btn" type="submit" id="btnEnviarPatrocinio" style="background:#EEF2EA;color:#171A18">Só enviar proposta</button>
+      <button class="btn" type="button" id="btnFecharPatrocinar" style="background:transparent;color:#5A635A">Cancelar</button>
     </div>
   </form>
 </dialog>
@@ -920,8 +928,10 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
   var form=document.getElementById('formPatrocinar');
   var msg=document.getElementById('patrocinarMsg');
   var btn=document.getElementById('btnEnviarPatrocinio');
+  var btnAceitar=document.getElementById('btnAceitarPatrocinio');
+  var idemKey='';
   document.getElementById('btnPatrocinar').addEventListener('click',function(){
-    msg.style.display='none'; form.reset();
+    msg.style.display='none'; form.reset(); idemKey='pat-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
     if(dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
   });
   document.getElementById('btnFecharPatrocinar').addEventListener('click',function(){ dlg.close(); });
@@ -931,22 +941,26 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
   }
   form.addEventListener('submit',function(e){
     e.preventDefault();
+    var aceitar=!!(e.submitter&&e.submitter.id==='btnAceitarPatrocinio');
     var f=new FormData(form);
     var dados={nome:(f.get('nome')||'').trim(),empresa:(f.get('empresa')||'').trim(),
       whatsapp:(f.get('whatsapp')||'').trim(),email:(f.get('email')||'').trim(),
       mensagem:(f.get('mensagem')||'').trim(),site:f.get('site')||'',
-      consentimento:!!form.querySelector('[name=consentimento]').checked};
+      consentimento:!!form.querySelector('[name=consentimento]').checked,aceitarProposta:aceitar,idempotencyKey:idemKey};
     if(dados.whatsapp.replace(/\D/g,'').length<10){ mostrar('Informe um WhatsApp válido com DDD.',false); return; }
-    btn.disabled=true; btn.textContent='Enviando...';
+    if(aceitar&&!dados.email){ mostrar('Para aceitar e pagar, informe também seu e-mail (o Mercado Pago pede).',false); return; }
+    btn.disabled=true; btnAceitar.disabled=true;
+    (aceitar?btnAceitar:btn).textContent=aceitar?'Gerando cobrança...':'Enviando...';
     var base=location.hostname.endsWith('vercel.app')?'':'https://natures-prime-run.vercel.app';
     fetch(base+'/api/patrocinio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)})
       .then(function(r){ return r.json().catch(function(){return{}}).then(function(d){ return {ok:r.ok,d:d}; }); })
       .then(function(x){
+        if(x.ok&&x.d.checkoutUrl){ mostrar('Proposta aceita! Redirecionando para o pagamento seguro do Mercado Pago (1ª mensalidade: R$ 400,00)...',true); location.href=x.d.checkoutUrl; return; }
         if(x.ok){ mostrar('Proposta enviada! Obrigado pelo interesse — a equipe entra em contato pelo WhatsApp informado.',true); form.reset(); }
         else mostrar(x.d.erro||'Não foi possível enviar agora. Tente novamente em instantes.',false);
       })
       .catch(function(){ mostrar('Sem conexão com o servidor. Confira sua internet e tente de novo.',false); })
-      .finally(function(){ btn.disabled=false; btn.textContent='Enviar proposta'; });
+      .finally(function(){ btn.disabled=false; btnAceitar.disabled=false; btn.textContent='Só enviar proposta'; btnAceitar.textContent='Aceitar proposta e pagar R$ 400,00'; });
   });
 })();
 </script>

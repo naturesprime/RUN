@@ -99,6 +99,24 @@ async function sincronizarPagamento(pagamentoMp) {
     insc.formaPagamento = reg.metodo; insc.comprovante = 'Mercado Pago #' + reg.mpPaymentId;
   }
   await salvar(db);
+  // Patrocínio: proposta só vira "paga" aqui, com pagamento consultado na API
+  // (webhook HMAC + consulta), nunca pelo retorno à página de sucesso.
+  if (reg.tipo === 'patrocinio' && reg.propostaId) {
+    try {
+      const kv = require('./_kv');
+      const proposta = await kv.getJson('proposta/' + reg.propostaId);
+      if (proposta && !(proposta.status === 'paga' && reg.status !== 'Confirmado')) {
+        proposta.status = reg.status === 'Confirmado' ? 'paga'
+          : reg.status === 'Rejeitado' ? 'aceita-pagamento-recusado'
+          : reg.status === 'Reembolsado' ? 'reembolsada' : 'aceita-aguardando-pagamento';
+        proposta.mpPaymentId = reg.mpPaymentId;
+        proposta.metodoPagamento = reg.metodo;
+        if (reg.status === 'Confirmado') proposta.pagoEm = reg.confirmadoEm;
+        proposta.atualizadoEm = reg.atualizadoEm;
+        await kv.putJson('proposta/' + reg.propostaId, proposta);
+      }
+    } catch (e) { console.error('Falha ao atualizar proposta de patrocínio:', e.message); }
+  }
   return { encontrado: true, transacaoId: reg.id, status: reg.status, mudou: antes !== reg.status, inscricaoId: reg.inscricaoId, eventoId: reg.eventoId };
 }
 module.exports = { cfg, configurado, criarPix, criarPreferencia, consultarPagamento, assinaturaValida, sincronizarPagamento, MAPA };
