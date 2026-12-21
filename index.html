@@ -599,7 +599,7 @@ fetch(location.hostname.endsWith("github.io")?"https://natures-prime-run.vercel.
       <div>
         <div class="kicker">Patrocinadores</div>
         <h2 class="title">Quem apoia a equipe</h2>
-        <p class="sub">As marcas que apoiam a Nature's Prime Run aparecem aqui. Quer apoiar a equipe? Fale com a gente pelo suporte.</p>
+        <p class="sub">As marcas que apoiam a Nature's Prime Run aparecem aqui. Quer apoiar a equipe? Envie sua proposta pelo botão abaixo.</p>
       </div>
     </div>
     <div class="sponsor-grid">
@@ -619,7 +619,7 @@ fetch(location.hostname.endsWith("github.io")?"https://natures-prime-run.vercel.
         <a class="btn btn-green btn-sm" href="https://www.instagram.com/salomaoocar/" target="_blank" rel="noopener">@salomaoocar</a>
       </article>
     </div>
-    <p style="margin-top:18px"><a class="btn btn-blue" href="#suporte">Quero patrocinar a equipe</a></p>
+    <p style="margin-top:18px"><button class="btn btn-blue" type="button" id="btnPatrocinar">Quero patrocinar</button></p>
   </section>
 
   <!-- ================= SUPPORT ================= -->
@@ -887,5 +887,68 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
 
 </script>
 
+
+<!-- ============ QUERO PATROCINAR ============ -->
+<dialog id="dlgPatrocinar" aria-label="Quero patrocinar a Nature's Prime Run" style="border:0;border-radius:18px;padding:0;width:min(94vw,520px);max-height:92vh">
+  <form id="formPatrocinar" method="dialog" style="padding:26px 24px;color:#171A18;background:#fff">
+    <h2 style="margin:0 0 6px;font-size:24px">Quero patrocinar</h2>
+    <p style="margin:0 0 18px;color:#5A635A">Conte pra gente quem você é e como quer apoiar a Nature's Prime Run. A equipe entra em contato pelo WhatsApp informado.</p>
+    <label style="display:block;margin-bottom:12px;font-weight:600">Seu nome *
+      <input name="nome" required maxlength="120" autocomplete="name" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #CBD5C6;border-radius:10px;box-sizing:border-box;font:inherit"></label>
+    <label style="display:block;margin-bottom:12px;font-weight:600">Empresa *
+      <input name="empresa" required maxlength="160" autocomplete="organization" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #CBD5C6;border-radius:10px;box-sizing:border-box;font:inherit"></label>
+    <label style="display:block;margin-bottom:12px;font-weight:600">WhatsApp (com DDD) *
+      <input name="whatsapp" required maxlength="30" inputmode="tel" autocomplete="tel" placeholder="(62) 99999-9999" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #CBD5C6;border-radius:10px;box-sizing:border-box;font:inherit"></label>
+    <label style="display:block;margin-bottom:12px;font-weight:600">E-mail (opcional)
+      <input name="email" type="email" maxlength="160" autocomplete="email" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #CBD5C6;border-radius:10px;box-sizing:border-box;font:inherit"></label>
+    <label style="display:block;margin-bottom:12px;font-weight:600">Sua proposta *
+      <textarea name="mensagem" required maxlength="2000" rows="4" placeholder="Ex.: quero patrocinar a equipe em 2027 com logo na camisa" style="display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #CBD5C6;border-radius:10px;box-sizing:border-box;font:inherit"></textarea></label>
+    <input name="site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+    <label style="display:flex;gap:10px;align-items:flex-start;margin-bottom:16px;font-size:14px;color:#3C453C">
+      <input name="consentimento" type="checkbox" required style="margin-top:3px">
+      <span>Autorizo a Nature's Prime Run a usar estes dados para entrar em contato sobre patrocínio, conforme a <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label>
+    <p id="patrocinarMsg" role="status" style="display:none;margin:0 0 14px;padding:11px;border-radius:10px;font-size:14px"></p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-blue" type="submit" id="btnEnviarPatrocinio">Enviar proposta</button>
+      <button class="btn" type="button" id="btnFecharPatrocinar" style="background:#EEF2EA;color:#171A18">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function(){
+  var dlg=document.getElementById('dlgPatrocinar');
+  var form=document.getElementById('formPatrocinar');
+  var msg=document.getElementById('patrocinarMsg');
+  var btn=document.getElementById('btnEnviarPatrocinio');
+  document.getElementById('btnPatrocinar').addEventListener('click',function(){
+    msg.style.display='none'; form.reset();
+    if(dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
+  });
+  document.getElementById('btnFecharPatrocinar').addEventListener('click',function(){ dlg.close(); });
+  function mostrar(texto,ok){
+    msg.textContent=texto; msg.style.display='block';
+    msg.style.background=ok?'#E7F4DC':'#FDECEC'; msg.style.color=ok?'#2F5D12':'#8A1F1F';
+  }
+  form.addEventListener('submit',function(e){
+    e.preventDefault();
+    var f=new FormData(form);
+    var dados={nome:(f.get('nome')||'').trim(),empresa:(f.get('empresa')||'').trim(),
+      whatsapp:(f.get('whatsapp')||'').trim(),email:(f.get('email')||'').trim(),
+      mensagem:(f.get('mensagem')||'').trim(),site:f.get('site')||'',
+      consentimento:!!form.querySelector('[name=consentimento]').checked};
+    if(dados.whatsapp.replace(/\D/g,'').length<10){ mostrar('Informe um WhatsApp válido com DDD.',false); return; }
+    btn.disabled=true; btn.textContent='Enviando...';
+    var base=location.hostname.endsWith('vercel.app')?'':'https://natures-prime-run.vercel.app';
+    fetch(base+'/api/patrocinio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)})
+      .then(function(r){ return r.json().catch(function(){return{}}).then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(x){
+        if(x.ok){ mostrar('Proposta enviada! Obrigado pelo interesse — a equipe entra em contato pelo WhatsApp informado.',true); form.reset(); }
+        else mostrar(x.d.erro||'Não foi possível enviar agora. Tente novamente em instantes.',false);
+      })
+      .catch(function(){ mostrar('Sem conexão com o servidor. Confira sua internet e tente de novo.',false); })
+      .finally(function(){ btn.disabled=false; btn.textContent='Enviar proposta'; });
+  });
+})();
+</script>
 </body>
 </html>

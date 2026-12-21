@@ -125,6 +125,38 @@ async function conectar(){
   ir("dashboard");
  }catch(e){document.getElementById("avisoModo").innerHTML="<strong>Modo local (GitHub Pages):</strong> sem servidor aqui; abra o painel pelo endereço da Vercel para login e banco reais."}
 }
+
+async function carregarPropostas(){
+ const box=document.getElementById("propostasPatrocinio");if(!box)return;
+ if(!ONLINE){box.innerHTML='<p class="sub">Abra o painel pelo endereço da Vercel, logado, para ver as propostas recebidas.</p>';return}
+ try{
+  const r=await fetch("/api/patrocinio");const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.erro||"erro");
+  const lista=d.propostas||[];
+  if(!lista.length){box.innerHTML='<p class="sub">Nenhuma proposta recebida ainda. Elas chegam pelo botão “Quero patrocinar” do site.</p>';return}
+  const rot={nova:"Nova",lida:"Lida",contatada:"Contatada"};
+  box.innerHTML=`<div class="tw"><table><tr><th>Data</th><th>Nome / Empresa</th><th>Contato</th><th>Proposta</th><th>Status</th><th></th></tr>${
+   lista.map(p=>{const dig=String(p.whatsapp||"").replace(/\D/g,"");const wa=dig?(dig.length<=11?"55"+dig:dig):"";
+    return `<tr><td>${esc(fdataHora(p.criadoEm))}</td>
+    <td><strong>${esc(p.nome)}</strong><br>${esc(p.empresa)}</td>
+    <td>${wa?`<a href="https://wa.me/${wa}" target="_blank" rel="noopener">${esc(p.whatsapp)}</a>`:esc(p.whatsapp||"—")}${p.email?`<br><a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`:""}</td>
+    <td style="max-width:320px;white-space:pre-wrap">${esc(p.mensagem)}</td>
+    <td><span class="badge ${p.status==="nova"?"warn":"ok"}">${esc(rot[p.status]||p.status)}</span></td>
+    <td style="white-space:nowrap">
+     ${p.status!=="lida"?`<button class="btn ghost" onclick="marcarProposta('${p.id}','lida')">Marcar lida</button>`:""}
+     ${p.status!=="contatada"?`<button class="btn ghost" onclick="marcarProposta('${p.id}','contatada')">Contatada</button>`:""}
+     <button class="btn ghost" onclick="removerProposta('${p.id}')">Remover</button></td></tr>`}).join("")}</table></div>`;
+ }catch(e){box.innerHTML='<p class="sub">Não consegui carregar as propostas agora. Recarregue a página logado e tente de novo.</p>'}
+}
+async function marcarProposta(id,status){
+ const r=await fetch("/api/patrocinio",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,status})});
+ if(r.ok){toast("Proposta atualizada");carregarPropostas()}else toast("Erro ao atualizar a proposta");
+}
+async function removerProposta(id){
+ if(!confirm("Remover esta proposta?"))return;
+ const r=await fetch("/api/patrocinio",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
+ if(r.ok){toast("Proposta removida");carregarPropostas()}else toast("Erro ao remover a proposta");
+}
 function removerPatrocinador(id){if(!confirm("Remover este patrocinador?"))return;DB.patrocinadores=DB.patrocinadores.filter(p=>p.id!==id);save();ir("patrocinadores")}
 function mostrarLogin(){
  const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(245,247,243,.96);display:flex;align-items:center;justify-content:center;z-index:99";
@@ -577,10 +609,12 @@ patrocinadores(){
  <input name="instagram" placeholder="@instagram" style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
  <input name="imagem" placeholder="URL da imagem/logo (opcional)" style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
  <input name="descricao" placeholder="Descrição (opcional)" style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
- <button class="btn">Cadastrar</button></form></div>`;
+ <button class="btn">Cadastrar</button></form></div>`
+ +`<div class="card"><h2 style="margin-top:0">Propostas recebidas pelo site</h2><div id="propostasPatrocinio"><p class="sub">Carregando…</p></div></div>`;
  $("#fpat").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const ig=(f.get("instagram")||"").trim();
   DB.patrocinadores.push({id:"pat-"+Date.now(),nome:f.get("nome").trim(),instagram:ig,link:ig?"https://www.instagram.com/"+ig.replace(/^@/,"")+"/":"",descricao:(f.get("descricao")||"").trim(),imagem:(f.get("imagem")||"").trim()});
   save();toast("Patrocinador cadastrado");ir("patrocinadores")};
+ carregarPropostas();
 },
 relatorios(){
  $("#view").innerHTML=`<div class="card"><h2 style="margin-top:0">Exportar CSV</h2>
