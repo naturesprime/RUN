@@ -640,7 +640,7 @@ config(){
 }};
 function formEvento(e){
  e=e||{distancias:["5 km"],status:"Rascunho"};
- const dist=["3 km","5 km","10 km","21 km","42 km"];
+ const dist=[...new Set(["3 km","5 km","7 km","10 km","15 km","21 km","42 km",...(e.distancias||[])])];
  $("#view").innerHTML=`<form id="fev">
   <label class="full">Nome do evento<input name="nome" required value="${esc(e.nome||"")}"></label>
   <label class="full">Imagem de capa (arquivo)<input name="capaFile" type="file" accept="image/*"></label>

@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const { ler, salvar } = require('../_store');
 const mp = require('../_mp');
+const { ajustarEvento } = require('../_evento-ajustes');
 const digitos = v => String(v || '').replace(/\D/g, '');
 function cpfValido(v) { const d = digitos(v); if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
   for (const t of [9, 10]) { let s = 0; for (let i = 0; i < t; i++) s += +d[i] * (t + 1 - i);
@@ -24,11 +25,14 @@ module.exports = async (req, res) => {
       return res.status(400).json({ erro: 'É preciso aceitar a Política de Privacidade e os Termos de Uso.' });
     const db = await ler();
     db.inscricoes = db.inscricoes || []; db.pagamentos = db.pagamentos || [];
-    const evento = (db.eventos || []).find(e => e.id === d.eventoId);
+    const evento = ajustarEvento((db.eventos || []).find(e => e.id === d.eventoId));
     if (!evento) return res.status(404).json({ erro: 'Evento não encontrado.' });
     const hoje = new Date().toISOString().slice(0, 10);
     if (!['Publicado', 'Inscrições abertas'].includes(evento.status) || (evento.encerramento && hoje > evento.encerramento))
       return res.status(409).json({ erro: 'Inscrições não estão abertas para este evento.' });
+    const distancias = (evento.distancias || []).filter(Boolean);
+    if (distancias.length && !distancias.includes(String(d.distancia || '')))
+      return res.status(400).json({ erro: 'Escolha a distância da prova: ' + distancias.join(' ou ') + '.' });
     const valor = +evento.valor || 0;
     if (valor <= 0) return res.status(409).json({ erro: 'Evento sem valor de inscrição definido; fale com a organização.' });
     const idem = String(req.headers['idempotency-key'] || '').slice(0, 80);

@@ -1,27 +1,11 @@
 const { ler, salvar } = require('./_store');
 const { autenticado } = require('./_auth');
-// Informação oficial de retirada de kits da São Silvestre do Cerrado
-// (Instagram @corridasaosilvestredocerrado, 22/12/2026), pedida pelo dono
-// para o evento que ele criou. Acrescentada na leitura (pública e ADM) sem
-// apagar nada; no próximo salvamento do painel ela fica gravada nos dados.
-const RETIRADA_SILVESTRE = 'RETIRADA DE KITS\nTerça-feira, 29/12/2026, das 11h às 21h, na Loja Tennis Place, Shopping Cerrado, Goiânia/GO.\nLevar 1 kg de alimento não perecível ou R$ 10,00. Não serão aceitos: sal, açúcar, óleo, fubá, farinha de trigo, massa de tapioca e massa de cuscuz.';
-function completarRetirada(eventos) {
-  for (const e of eventos || []) {
-    if (!/SAO SILVESTRE DO CERRADO/i.test(e.nome || '')) continue;
-    if (!String(e.descricao || '').includes('Tennis Place')) {
-      e.descricao = (e.descricao ? String(e.descricao).trim() + '\n\n' : '') + RETIRADA_SILVESTRE;
-    }
-    if (!e.kits || /^a definir$/i.test(String(e.kits).trim())) {
-      e.kits = 'Retirada: 29/12/2026, 11h às 21h, Loja Tennis Place (Shopping Cerrado, Goiânia/GO). Levar 1 kg de alimento não perecível ou R$ 10,00.';
-    }
-  }
-  return eventos;
-}
+const { ajustarEventos } = require('./_evento-ajustes');
 module.exports = async (req, res) => {
   try {
     if (req.method === 'GET') {
       const d = await ler();
-      completarRetirada(d.eventos);
+      ajustarEventos(d.eventos);
       if (autenticado(req)) {
         // Nunca expor hashes de senha/sessões dos atletas, nem para o ADM.
         const copia = { ...d };
