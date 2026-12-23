@@ -13,11 +13,31 @@ function conferirHash(s,guardado){try{const [salt,h]=String(guardado).split(':')
   return calc.length===Buffer.from(h,'hex').length&&crypto.timingSafeEqual(calc,Buffer.from(h,'hex'));}catch(e){return false}}
 async function senhaConfigurada(){const reg=await kv.getJson('adm/senha');
   return !!((reg&&reg.hash)||senhaEnv().length>=8);}
-async function conferirSenha(s){
-  const reg=await kv.getJson('adm/senha');
-  if(reg&&reg.hash)return conferirHash(s,reg.hash);
+// Diagnóstico sem segredo: 'personalizada' (hash no KV) ou 'variavel'
+// (ADM_SENHA da Vercel). Nunca expõe hash nem senha.
+async function fonteSenha(){const reg=await kv.getJson('adm/senha');
+  return reg&&reg.hash?{fonte:'personalizada',trocadaEm:reg.trocadaEm||null}:{fonte:'variavel',trocadaEm:null};}
+function conferirEnv(s){
   const esp=Buffer.from(senhaEnv());const a=Buffer.from(String(s||''));
   return esp.length>=8&&a.length===esp.length&&crypto.timingSafeEqual(a,esp);
+}
+// Recuperação de acesso (dono travado fora do painel): só ativa se ELE
+// criar ADM_RECUPERAR_SENHA=1 na Vercel e fizer novo deploy. Nesse modo a
+// senha válida é a ADM_SENHA que ele mesmo definir na Vercel; ao entrar,
+// o hash antigo é apagado e ele troca a senha pelo painel e remove a
+// variável de recuperação. Sem a variável, nada muda.
+function recuperacaoAtiva(){return process.env.ADM_RECUPERAR_SENHA==='1'&&senhaEnv().length>=8;}
+async function conferirSenha(s){
+  if(recuperacaoAtiva())return conferirEnv(s);
+  const reg=await kv.getJson('adm/senha');
+  if(reg&&reg.hash)return conferirHash(s,reg.hash);
+  return conferirEnv(s);
+}
+async function concluirRecuperacao(){
+  if(!recuperacaoAtiva())return false;
+  await kv.delChave('adm/senha');
+  await revogarTodasSessoes();
+  return true;
 }
 async function trocarSenha(nova){
   const reg={hash:hashSenha(nova),trocadaEm:new Date().toISOString()};
@@ -41,4 +61,4 @@ async function revogarTodasSessoes(){const lista=await kv.listar('adm-sessao/');
   for(const r of lista)await kv.delChave(r.chave);}
 function cookieSessao(t){return 'npr_adm='+t+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+(DURACAO_MS/1000);}
 function cookieLimpo(){return 'npr_adm=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';}
-module.exports={autenticado,conferirSenha,senhaConfigurada,trocarSenha,criarSessao,revogarSessao,cookieSessao,cookieLimpo};
+module.exports={autenticado,conferirSenha,senhaConfigurada,fonteSenha,recuperacaoAtiva,concluirRecuperacao,trocarSenha,criarSessao,revogarSessao,cookieSessao,cookieLimpo};

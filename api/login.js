@@ -40,7 +40,10 @@ module.exports=async(req,res)=>{
       return res.status(401).json({erro:'Senha incorreta'});
     }
     await kv.delChave(chave);
+    const recuperado=await auth.concluirRecuperacao();
     const t=await auth.criarSessao();
+    if(recuperado){res.setHeader('Set-Cookie',auth.cookieSessao(t));
+      return res.json({ok:true,recuperado:true,mensagem:'Acesso recuperado. Troque a senha em Configurações e remova ADM_RECUPERAR_SENHA da Vercel.'});}
     res.setHeader('Set-Cookie',auth.cookieSessao(t));
     return res.json({ok:true});
   }catch(e){return seg.erroInterno(res,e);}

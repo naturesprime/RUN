@@ -1,7 +1,7 @@
 const { ler, salvar, modoArmazenamento } = require('./_store');
 const seg = require('./_seguranca');
 const emailSvc = require('./_email');
-const { autenticado } = require('./_auth');
+const { autenticado, fonteSenha } = require('./_auth');
 const { ajustarEventos } = require('./_evento-ajustes');
 module.exports = async (req, res) => {
   seg.headers(res);
@@ -20,6 +20,7 @@ module.exports = async (req, res) => {
         delete copia.tentativasLogin;
         const migracao = await kv.getJson('_migracao/privado-v1').catch(() => null);
         copia._seguranca = { armazenamento: modoArmazenamento(),
+          senhaAdm: await fonteSenha().catch(() => null),
           emailConfigurado: emailSvc.configurado(),
           cronConfigurado: (process.env.CRON_SECRET || '').length >= 16,
           migracao: migracao ? { migradoEm: migracao.migradoEm,
