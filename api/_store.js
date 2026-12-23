@@ -3,8 +3,11 @@
 //
 // Leitura SEM cache de CDN (get useCache:false): ler uma versão velha faria a
 // próxima gravação apagar registros recentes (contas de atleta, inscrições).
-// Gravação preferencialmente PRIVADA (o JSON tem dados pessoais); se a loja
-// Blob não aceitar privado, volta para público como antes.
+// FASE 0: com NPR_BLOB_PRIVATE=1 a gravação é SOMENTE privada (falha
+// fechado, sem fallback público). Sem a flag, mantém o legado público para
+// não interromper inscrições/pagamentos antes da migração do dono — a
+// ativação exige loja privada + restauração do backup completo (ver
+// api/backup.js). Nunca ativar a flag sem migrar os dados antes.
 const fs = require('fs');
 const NOME = 'npr-dados.json';
 const vazio = () => ({ eventos: [], inscricoes: [], comunicacoes: [], pagamentos: [], atletas: [], sessoesAtleta: [], tentativasLogin: {}, config: { equipe: "Nature's Prime Run", email: '', whatsapp: '' } });
@@ -50,18 +53,13 @@ async function salvar(d) {
     await put(NOME, corpo, { access: 'public', addRandomSuffix: false, contentType: 'application/json', allowOverwrite: true, cacheControlMaxAge: 60 });
     return;
   }
+  // Somente privado: se recusar, lança erro (nunca grava dado pessoal público).
+  await put(NOME, corpo, { access: 'private', addRandomSuffix: false, contentType: 'application/json', allowOverwrite: true });
   try {
-    await put(NOME, corpo, { access: 'private', addRandomSuffix: false, contentType: 'application/json', allowOverwrite: true });
-    // Migração concluída: apaga a cópia pública antiga (dados pessoais).
-    try {
-      const { blobs } = await list({ prefix: NOME });
-      const publicos = blobs.filter(b => b.url.includes('.public.')).map(b => b.url);
-      if (publicos.length) await del(publicos);
-    } catch (e) { console.error('Nao consegui apagar blob publico antigo:', e.message); }
-    return;
-  } catch (e) {
-    console.error('Blob privado recusado, gravando publico:', e.message);
-  }
-  await put(NOME, corpo, { access: 'public', addRandomSuffix: false, contentType: 'application/json', allowOverwrite: true, cacheControlMaxAge: 60 });
+    const { blobs } = await list({ prefix: NOME });
+    const publicos = blobs.filter(b => b.url.includes('.public.')).map(b => b.url);
+    if (publicos.length) await del(publicos);
+  } catch (e) { console.error('Nao consegui apagar blob publico antigo:', e.message); }
 }
-module.exports = { ler, salvar, vazio, NOME };
+function modoArmazenamento(){return process.env.NPR_BLOB_PRIVATE==='1'?'privado':'legado-publico';}
+module.exports = { ler, salvar, vazio, NOME, modoArmazenamento };

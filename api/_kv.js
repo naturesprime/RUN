@@ -36,12 +36,11 @@ async function putJson(chave, valor) {
   }
   const { put } = require('@vercel/blob');
   if (process.env.NPR_BLOB_PRIVATE === '1') {
-    try {
-      await put(PREFIXO + chave + '.json', JSON.stringify(valor),
-        { access: 'private', addRandomSuffix: false, contentType: 'application/json',
-          allowOverwrite: true });
-      return;
-    } catch (e) { console.error('KV privado recusado, gravando publico:', e.message); }
+    // Fase 0: somente privado, sem fallback público (falha fechado).
+    await put(PREFIXO + chave + '.json', JSON.stringify(valor),
+      { access: 'private', addRandomSuffix: false, contentType: 'application/json',
+        allowOverwrite: true });
+    return;
   }
   await put(PREFIXO + chave + '.json', JSON.stringify(valor),
     { access: 'public', addRandomSuffix: false, contentType: 'application/json',

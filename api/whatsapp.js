@@ -7,7 +7,7 @@ const {autenticado}=require('./_auth');
 module.exports=async(req,res)=>{
  try{
   if(req.method!=='POST')return res.status(405).json({erro:'metodo'});
-  if(!autenticado(req))return res.status(401).json({erro:'login necessario'});
+  if(!(await autenticado(req)))return res.status(401).json({erro:'login necessario'});
   const token=process.env.WHATSAPP_TOKEN||'';
   const phoneId=process.env.WHATSAPP_PHONE_NUMBER_ID||'';
   if(!token||!phoneId){

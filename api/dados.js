@@ -1,12 +1,15 @@
-const { ler, salvar } = require('./_store');
+const { ler, salvar, modoArmazenamento } = require('./_store');
+const seg = require('./_seguranca');
+const emailSvc = require('./_email');
 const { autenticado } = require('./_auth');
 const { ajustarEventos } = require('./_evento-ajustes');
 module.exports = async (req, res) => {
+  seg.headers(res);
   try {
     if (req.method === 'GET') {
       const d = await ler();
       ajustarEventos(d.eventos);
-      if (autenticado(req)) {
+      if (await autenticado(req)) {
         // Nunca expor hashes de senha/sessões dos atletas, nem para o ADM.
         const copia = { ...d };
         const kv = require('./_kv');
@@ -15,16 +18,23 @@ module.exports = async (req, res) => {
         });
         delete copia.sessoesAtleta;
         delete copia.tentativasLogin;
+        copia._seguranca = { armazenamento: modoArmazenamento(),
+          emailConfigurado: emailSvc.configurado(),
+          cronConfigurado: (process.env.CRON_SECRET || '').length >= 16 };
         return res.json(copia);
       }
       const pub = (d.eventos || []).filter(e => ['Publicado', 'Inscrições abertas', 'Esgotado', 'Inscrições encerradas'].includes(e.status));
-      res.setHeader('Access-Control-Allow-Origin', '*'); // leitura pública p/ GitHub Pages
+      seg.corsPublico(req, res, 'GET,OPTIONS'); res.setHeader('Cache-Control','public, max-age=60');
       return res.json({ eventos: pub, publico: true });
     }
     if (req.method === 'PUT') {
-      if (!autenticado(req)) return res.status(401).json({ erro: 'login necessario' });
+      if (!(await autenticado(req))) return res.status(401).json({ erro: 'login necessario' });
       let b = ''; req.on('data', c => b += c); req.on('end', async () => {
         let novo; try { novo = JSON.parse(b); } catch (e) { return res.status(400).json({ erro: 'json invalido' }); }
+        if (!novo || typeof novo !== 'object' || ['eventos','inscricoes','pagamentos','comunicacoes'].some(k => novo[k] !== undefined && !Array.isArray(novo[k])))
+          return res.status(400).json({ erro: 'dados invalidos: formato nao reconhecido, nada foi salvo' });
+        if (novo.tipo === 'backup-natures-prime-run')
+          return res.status(400).json({ erro: 'Este e o backup completo: use Restaurar backup completo em Configuracoes.' });
         // Preserva pagamentos/inscrições do servidor que o painel ainda não viu
         // (ex.: inscrição paga via Mercado Pago enquanto o ADM estava aberto).
         const atual = await ler();
@@ -44,5 +54,5 @@ module.exports = async (req, res) => {
       }); return;
     }
     res.status(405).json({ erro: 'metodo' });
-  } catch (e) { res.status(500).json({ erro: String(e && e.message || e) }); }
+  } catch (e) { return seg.erroInterno(res, e); }
 };

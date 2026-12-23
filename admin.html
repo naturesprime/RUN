@@ -98,7 +98,7 @@ dialog::backdrop{background:rgba(23,26,24,.45);backdrop-filter:blur(3px)}
  <div class="sidefoot"><a href="./">← Ver site público</a><a href="atleta.html">Área do atleta</a></div>
 </aside>
 <main>
- <div class="top"><button id="burger" aria-label="Menu">☰</button><button id="collapse" aria-label="Recolher menu" title="Recolher/expandir menu">⇤</button><h1 id="titulo">Visão geral</h1></div>
+ <div class="top"><button id="burger" aria-label="Menu">☰</button><button class="btn ghost" id="btnSair" onclick="sairAdm()" style="margin-left:auto">Sair</button><button id="collapse" aria-label="Recolher menu" title="Recolher/expandir menu">⇤</button><h1 id="titulo">Visão geral</h1></div>
  <p class="sub" id="subtitulo"></p>
  <div class="aviso" id="avisoModo"><strong>Modo local:</strong> conectando ao servidor…</div>
  <section id="view"></section>
@@ -631,12 +631,25 @@ config(){
   <label>E-mail da equipe<input name="email" type="email" value="${esc(c.email)}"></label>
   <label>WhatsApp da equipe<input name="whatsapp" value="${esc(c.whatsapp)}"></label>
   <label>&nbsp;<button class="btn" type="submit">Salvar configurações</button></label></form>
+ <h2>Segurança</h2>
+ <p class="sub" id="statusSeguranca">${statusSeguranca()}</p>
+ <form id="fsenhaAdm" style="max-width:420px">
+  <label>Senha atual<input name="senhaAtual" type="password" required autocomplete="current-password"></label>
+  <label>Nova senha (mín. 10 caracteres)<input name="novaSenha" type="password" required minlength="10" autocomplete="new-password"></label>
+  <label>Repetir nova senha<input name="novaSenha2" type="password" required minlength="10" autocomplete="new-password"></label>
+  <button class="btn" type="submit">Trocar senha ADM</button></form>
  <h2>Cópia de segurança</h2><div class="acoes">
   <button class="btn ghost" onclick="backup()">Baixar backup (JSON)</button>
-  <button class="btn ghost" onclick="backupServidor()">Backup completo do servidor</button>
+  <button class="btn ghost" onclick="baixarBackupCompleto()">Baixar backup completo do servidor</button>
+  <button class="btn ghost" onclick="backupServidor()">Gravar backup completo no servidor</button>
   <label class="btn ghost" style="cursor:pointer">Restaurar backup<input type="file" accept=".json" hidden onchange="restaurar(this)"></label></div>
- <p class="sub">Como os dados ficam neste aparelho, baixe o backup com frequência até a etapa 2 (banco real).</p>`;
+ <p class="sub">Restaurar valida o arquivo, pede confirmação e baixa o estado atual antes. Backup completo inclui contas de atleta: guarde em local seguro e nunca compartilhe.</p>`;
  $("#fcfg").onsubmit=e=>{e.preventDefault();DB.config=Object.fromEntries(new FormData(e.target));save();toast("Configurações salvas")};
+ const fs=$("#fsenhaAdm");if(fs)fs.onsubmit=async e=>{e.preventDefault();const f=new FormData(fs);
+  if(f.get("novaSenha")!==f.get("novaSenha2")){toast("As novas senhas não conferem");return}
+  if(!ONLINE){toast("Troque a senha pelo painel da Vercel, logado");return}
+  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"trocar-senha",senhaAtual:f.get("senhaAtual"),novaSenha:f.get("novaSenha")})});
+  const j=await r.json().catch(()=>({}));toast(r.ok?"Senha ADM alterada; outras sessões encerradas":(j.erro||"Erro ao trocar a senha"));if(r.ok)fs.reset()};
 }};
 function formEvento(e){
  e=e||{distancias:["5 km"],status:"Rascunho"};
@@ -865,9 +878,36 @@ window.backupServidor=async()=>{try{const r=await fetch("/api/backup",{method:"P
  if(!r.ok)throw new Error(j.erro||"falha");toast("Backup do servidor criado: "+j.manifesto.inscricoes+" inscrições, "+j.manifesto.registrosKv+" registros de conta");}
  catch(e){toast("Backup do servidor: "+e.message)}};
 window.backup=()=>baixar(new Blob([JSON.stringify(DB,null,2)],{type:"application/json"}),"backup-natures-prime-run.json");
-window.restaurar=async input=>{const f=input.files[0];if(!f)return;
- try{DB=JSON.parse(await f.text());save();toast("Backup restaurado");ir("dashboard")}
- catch{toast("Arquivo de backup inválido")}};
+window.statusSeguranca=()=>{const sg=DB._seguranca||{};
+ if(!ONLINE)return "Modo local: abra pelo endereço da Vercel para ver o estado de segurança do servidor.";
+ return "Armazenamento: "+(sg.armazenamento==="privado"?"privado ✅":"legado público ⚠️ (migração pendente)")+
+  " · E-mail (Resend): "+(sg.emailConfigurado?"configurado ✅":"não configurado ⚠️")+
+  " · Backup automático diário: "+(sg.cronConfigurado?"configurado ✅":"CRON_SECRET pendente ⚠️");};
+window.sairAdm=async()=>{try{await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"logout"})})}catch(e){}
+ location.reload();};
+window.baixarBackupCompleto=async()=>{if(!ONLINE){toast("Abra pelo painel da Vercel, logado");return}
+ try{const r=await fetch("/api/backup");if(!r.ok)throw new Error("falha "+r.status);
+  baixar(await r.blob(),"backup-completo-natures-prime-run.json");toast("Backup completo baixado — guarde em local seguro");}
+ catch(e){toast("Backup completo: "+e.message)}};
+window.restaurar=async input=>{const f=input.files[0];input.value="";if(!f)return;
+ let dados;try{dados=JSON.parse(await f.text())}catch{toast("Arquivo inválido: não é JSON");return}
+ const completo=dados&&dados.tipo==="backup-natures-prime-run";
+ const alvo=completo?dados.dados:dados;
+ if(!alvo||typeof alvo!=="object"||["eventos","inscricoes","pagamentos","comunicacoes"].some(k=>!Array.isArray(alvo[k]))){
+  toast("Arquivo recusado: formato de backup não reconhecido. Nada foi alterado.");return}
+ if(completo&&(!dados.kv||typeof dados.kv!=="object")){toast("Backup completo sem registros de conta. Nada foi alterado.");return}
+ const resumo=(alvo.eventos.length)+" eventos, "+alvo.inscricoes.length+" inscrições, "+alvo.pagamentos.length+" pagamentos"+(completo?", "+Object.keys(dados.kv).length+" registros de conta":"");
+ if(!confirm("Restaurar este backup ("+resumo+")?\n\nIsso SUBSTITUI os dados atuais. O estado atual será baixado antes, como cópia de segurança."))return;
+ const digitado=prompt('Para confirmar, digite RESTAURAR:');if(digitado!=="RESTAURAR"){toast("Restauração cancelada");return}
+ baixar(new Blob([JSON.stringify(DB,null,2)],{type:"application/json"}),"antes-da-restauracao-natures-prime-run.json");
+ if(completo){
+  if(!ONLINE){toast("Backup completo só restaura pelo painel da Vercel, logado");return}
+  try{const r=await fetch("/api/backup?acao=restaurar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...dados,confirmacao:"RESTAURAR"})});
+   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erro||"falha");
+   toast("Backup completo restaurado e conferido");conectar();}
+  catch(e){toast("Restauração: "+e.message)}return}
+ DB=alvo;DB.comunicacoes=DB.comunicacoes||[];DB.auditoria=DB.auditoria||[];garantirPatrocinadores();
+ save();toast("Backup restaurado");ir("dashboard")};
 ir("dashboard");
 </script>
 </body>

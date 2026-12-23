@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const A = require('./_atleta');
 const { autenticado } = require('./_auth');
 const emailSvc = require('./_email');
-const VERSAO_DOCUMENTOS = '2026-12-16';
+const VERSAO_DOCUMENTOS = '2026-12-23';
 
 const cadastro = async (req, res) => {
   try {
@@ -228,7 +228,7 @@ const senha = A.comAtleta(async (req, res, db, atleta) => {
 const validar_carteirinha = async (req, res) => {
   try {
     if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
-    if (!autenticado(req)) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
     const d = await A.corpo(req);
     const codigo = String(d.codigo || '').trim().replace(/^NPR-CARD:/, '');
     if (!codigo) return res.status(400).json({ erro: 'Código não informado.' });
@@ -275,9 +275,19 @@ async function consumirTokenEmail(token, tipo) {
   return A.atletaPorId(reg.atletaId);
 }
 
+async function limiteEmail(chaveBase) {
+  const chave = 'limite-email/' + A.hashToken(chaveBase).slice(0, 32);
+  const agora = Date.now(); const reg = await A.kv.getJson(chave);
+  const janela = reg && reg.inicio > agora - 3600 * 1000 ? reg : { inicio: agora, n: 0 };
+  janela.n += 1; await A.kv.putJson(chave, janela);
+  return janela.n <= 3; // máx. 3 envios/hora por e-mail+IP
+}
 const solicitar_verificacao = A.comAtleta(async (req, res, db, atleta) => {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
   if (atleta.emailVerificado) return res.json({ ok: true, jaVerificado: true });
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  if (!(await limiteEmail(atleta.email + '|' + ip)))
+    return res.status(429).json({ erro: 'Muitos pedidos. Aguarde uma hora e tente novamente.' });
   const envio = await enviarTokenEmail(atleta, 'verificacao');
   return res.json({ ok: true, enviado: envio.enviado, motivo: envio.motivo || null });
 });
@@ -301,7 +311,9 @@ const esqueci_senha = async (req, res) => {
     const atleta = await A.atletaPorEmail(A.emailNorm(d.email));
     // Resposta sempre igual: não revela se o e-mail existe.
     let enviado = false;
-    if (atleta && atleta.ativo !== false)
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const dentroLimite = await limiteEmail(A.emailNorm(d.email) + '|' + ip);
+    if (dentroLimite && atleta && atleta.ativo !== false)
       enviado = (await enviarTokenEmail(atleta, 'recuperacao')).enviado;
     return res.json({ ok: true, enviado,
       mensagem: 'Se este e-mail tiver conta, enviamos um link para redefinir a senha.' });
@@ -350,6 +362,14 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   if (!A.conferirSenha(String(d.senhaAtual || ''), atleta.senhaHash))
     return res.status(403).json({ erro: 'Confirme sua senha atual para excluir a conta.' });
   await A.revogarSessoesDoAtleta(atleta.id, null);
+  // LGPD: anonimiza inscrições vinculadas (preserva valores/status por
+  // obrigação fiscal, sem nome/CPF/e-mail/telefone).
+  for (const i of (db.inscricoes || [])) {
+    const minha = i.atletaId === atleta.id ||
+      (A.digitos(i.cpf) === atleta.cpf && A.emailNorm(i.email) === atleta.email);
+    if (minha) { i.nome = 'Atleta excluído'; delete i.cpf; delete i.email;
+      delete i.telefone; delete i.atletaId; i.anonimizadaEm = new Date().toISOString(); }
+  }
   if (atleta.cardToken) await A.kv.delChave(A.chaveCartao(atleta.cardToken));
   await A.kv.delChave('atleta-email/' + A.hashToken(atleta.email).slice(0, 40));
   await A.kv.delChave('atleta-cpf/' + A.hashToken(atleta.cpf).slice(0, 40));

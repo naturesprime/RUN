@@ -67,7 +67,7 @@ module.exports = async (req, res) => {
       distancia: String(d.distancia || ''), categoria: String(d.categoria || ''), camiseta: String(d.camiseta || 'M'),
       valor, pagamento: 'Pendente', status: 'Ativa', criadoEm: new Date().toISOString(),
       formaPagamento: metodo === 'pix' ? 'Pix' : 'Cartão', transacaoId, origem: 'site', atletaId,
-      consentimento: { aceitoEm: new Date().toISOString(), versaoDocumentos: '2026-12-16' } };
+      consentimento: { aceitoEm: new Date().toISOString(), versaoDocumentos: '2026-12-23' } };
     const expiraEm = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
     const reg = { id: transacaoId, inscricaoId: inscricao.id, eventoId: evento.id, atleta: inscricao.nome,
       valor, metodo: inscricao.formaPagamento, status: 'Pendente', statusMp: 'pending',

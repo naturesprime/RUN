@@ -5,7 +5,7 @@ const mp = require('../_mp');
 module.exports = async (req, res) => {
   try {
     if (req.method !== 'GET') return res.status(405).json({ erro: 'metodo' });
-    if (!autenticado(req)) return res.status(401).json({ erro: 'login necessario' });
+    if (!(await autenticado(req))) return res.status(401).json({ erro: 'login necessario' });
     const db = await ler();
     const pagamentos = (db.pagamentos || []).slice().sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));
     const evNome = id => { const e = (db.eventos || []).find(x => x.id === id); return e ? e.nome : '—'; };

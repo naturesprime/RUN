@@ -16,11 +16,8 @@ const CLAUSULA_ATRASO = 'Multa de 2% sobre a mensalidade em atraso + juros de 1%
 const TERMOS_VERSAO = '2026-12-21';
 const ID_OK = /^[a-z0-9-]{8,64}$/;
 
-function cors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-}
+const seg = require('./_seguranca');
+function cors(req, res) { seg.corsPublico(req, res, 'GET,POST,PATCH,DELETE,OPTIONS'); }
 function lerCorpo(req) {
   return new Promise(resolve => {
     if (req.body && typeof req.body === 'object') return resolve(req.body);
@@ -33,7 +30,7 @@ function lerCorpo(req) {
 const texto = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
 
 module.exports = async (req, res) => {
-  cors(res);
+  seg.headers(res); cors(req, res);
   try {
     if (req.method === 'OPTIONS') return res.status(204).end();
 
@@ -144,7 +141,7 @@ module.exports = async (req, res) => {
     }
 
     // Daqui pra baixo: só ADM logado.
-    if (!autenticado(req)) return res.status(401).json({ erro: 'login necessario' });
+    if (!(await autenticado(req))) return res.status(401).json({ erro: 'login necessario' });
 
     if (req.method === 'GET') {
       const itens = (await kv.listar('proposta/')).map(r => r.valor)
