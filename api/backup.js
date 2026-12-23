@@ -47,7 +47,8 @@ async function gravarCopiaPrivada(backup) {
     require('fs').writeFileSync(process.env.NPR_DADOS_FILE + '.backup.json', corpo);
   } else {
     const { put } = require('@vercel/blob');
-    await put(caminho, corpo, { access: 'private', addRandomSuffix: true, contentType: 'application/json' });
+    const { opcoesPrivado } = require('./_blob');
+    await put(caminho, corpo, opcoesPrivado({ addRandomSuffix: true, contentType: 'application/json' }));
   }
   return hash;
 }
