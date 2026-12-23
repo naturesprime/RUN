@@ -18,9 +18,14 @@ module.exports = async (req, res) => {
         });
         delete copia.sessoesAtleta;
         delete copia.tentativasLogin;
+        const migracao = await kv.getJson('_migracao/privado-v1').catch(() => null);
         copia._seguranca = { armazenamento: modoArmazenamento(),
           emailConfigurado: emailSvc.configurado(),
-          cronConfigurado: (process.env.CRON_SECRET || '').length >= 16 };
+          cronConfigurado: (process.env.CRON_SECRET || '').length >= 16,
+          migracao: migracao ? { migradoEm: migracao.migradoEm,
+            manifestoLegado: migracao.manifestoLegado,
+            manifestoPrivado: migracao.manifestoPrivado,
+            kvCopiados: migracao.kvCopiados } : null };
         return res.json(copia);
       }
       const pub = (d.eventos || []).filter(e => ['Publicado', 'Inscrições abertas', 'Esgotado', 'Inscrições encerradas'].includes(e.status));

@@ -880,7 +880,9 @@ window.backupServidor=async()=>{try{const r=await fetch("/api/backup",{method:"P
 window.backup=()=>baixar(new Blob([JSON.stringify(DB,null,2)],{type:"application/json"}),"backup-natures-prime-run.json");
 window.statusSeguranca=()=>{const sg=DB._seguranca||{};
  if(!ONLINE)return "Modo local: abra pelo endereço da Vercel para ver o estado de segurança do servidor.";
+ const mg=sg.migracao;
  return "Armazenamento: "+(sg.armazenamento==="privado"?"privado ✅":"legado público ⚠️ (migração pendente)")+
+  (mg?" · Migração conferida: "+mg.manifestoPrivado.inscricoes+" inscrições, "+mg.manifestoPrivado.registrosKv+" registros de conta na loja privada ✅":"")+
   " · E-mail (Resend): "+(sg.emailConfigurado?"configurado ✅":"não configurado ⚠️")+
   " · Backup automático diário: "+(sg.cronConfigurado?"configurado ✅":"CRON_SECRET pendente ⚠️");};
 window.sairAdm=async()=>{try{await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"logout"})})}catch(e){}
