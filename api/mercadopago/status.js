@@ -5,6 +5,7 @@ const C = require('../_checkin');
 const mp = require('../_mp');
 module.exports = async (req, res) => {
   try {
+    if (req.method === 'POST') return require('../_renovar')(req, res); // gerar novo Pix / fallback
     if (req.method !== 'GET') return res.status(405).json({ erro: 'metodo' });
     const url = new URL(req.url, 'https://x');
     const transacao = url.searchParams.get('transacao') || '';

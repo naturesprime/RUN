@@ -156,7 +156,7 @@ function mostrarPagamento(r){
 async function renovar(modo,btn){
  if(btn){btn.disabled=true;btn.textContent="Gerando…"}
  try{
-  const r=await fetch("/api/mercadopago/renovar",{method:"POST",
+  const r=await fetch("/api/mercadopago/status",{method:"POST",
    headers:{"Content-Type":"application/json","Idempotency-Key":crypto.randomUUID?crypto.randomUUID():String(Date.now())},
    body:JSON.stringify({transacao:transacao,modo:modo})});
   const j=await r.json().catch(()=>({}));
