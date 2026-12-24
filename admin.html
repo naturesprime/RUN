@@ -527,6 +527,49 @@ async function muralAdmRemover(itemId){
 
 
 
+// ---- Ranking Anual da Equipe (ADM: regras, ano ativo, todos) ----
+let RANKADM={ano:null};
+async function rankingAdmApi(body,ano){
+ const url="/api/atleta/ranking-adm"+(!body&&ano?"?ano="+encodeURIComponent(ano):"");
+ const r=await fetch(url,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+ const j=await r.json().catch(()=>({}));return{ok:r.ok,j};
+}
+function rankingAdmRender(j){
+ RANKADM.ano=j.ano;
+ const f=$("#formRanking");
+ if(f){
+  f.elements.anoAtivo.value=j.config.anoAtivo;
+  for(const k of ["resultadoOficial","bonusPodio","desafioCompleto","presencaTreinao","provaConfirmada"])
+   f.elements[k].value=j.regras[k];
+ }
+ const sel=$("#rankingAdmAno");
+ if(sel)sel.innerHTML=(j.anos||[j.ano]).map(a=>
+  '<option value="'+a+'"'+(a===j.ano?" selected":"")+">"+a+"</option>").join("");
+ const box=$("#rankingAdmLista");if(!box)return;
+ const medalha=pos=>pos===1?"🥇":pos===2?"🥈":pos===3?"🥉":pos+"º";
+ const det=d=>d.resultados+" resultado(s)"+(d.podios?" · "+d.podios+" pódio(s)":"")
+  +" · "+d.desafios+" desafio(s) · "+d.treinoes+" treinão(ões) · "+d.provas+" prova(s)";
+ if(!j.ranking.length){
+  box.innerHTML=vazio("Ninguém pontuou em "+j.ano+" ainda. Os pontos nascem de resultado oficial importado, desafio completado, presença em treinão e inscrição de prova confirmada. 🏅");
+  return;
+ }
+ box.innerHTML='<p class="sub">'+j.ranking.length+" atleta(s) pontuando em "+j.ano
+  +" · "+j.ranking.filter(l=>l.aparecer).length+" aceitou(aram) aparecer para a equipe.</p>"
+  +'<div class="tw"><table><tr><th>Posição</th><th>Atleta</th><th>Pontos</th><th>Como pontuou</th><th>Aparece?</th></tr>'
+  +j.ranking.map(l=>"<tr><td><strong>"+medalha(l.posicao)+"</strong></td>"
+   +"<td><strong>"+esc(l.nome)+"</strong>"+(l.numero?'<br><span class="sub">'+esc(l.numero)+"</span>":"")+"</td>"
+   +"<td><strong>"+l.pontos+" pts</strong></td><td>"+esc(det(l.detalhes))+"</td>"
+   +"<td>"+(l.aparecer?'<span class="badge ok">sim</span>':'<span class="badge">não</span>')+"</td></tr>").join("")
+  +"</table></div>";
+}
+async function rankingAdmCarregar(ano){
+ const box=$("#rankingAdmLista");if(!box)return;
+ if(!ONLINE){box.innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver o ranking.");return}
+ const{ok,j}=await rankingAdmApi(null,ano);
+ if(!ok){box.innerHTML=vazio("Não consegui carregar o ranking. Recarregue a página logado.");return}
+ rankingAdmRender(j);
+}
+
 // ---- Resultados oficiais importados (ADM) ----
 let RESADM={prova:null,texto:"",linhas:[]};
 const RES_STATUS={exato:["✅ Exato","ok"],ambiguo:["⚠️ Ambíguo","warn"],
@@ -676,6 +719,7 @@ const MENUS=[
  ["treinoes","Treinões da Equipe","Treinões gratuitos com confirmação de presença e lista de espera","👥"],
  ["percursos","Percursos da Equipe","Rotas favoritas de treino visíveis na Área do Atleta","🗺️"],
  ["mural","Mural da Equipe","Kudos: treinos e conquistas compartilhados pelos atletas","👏"],
+ ["ranking","Ranking Anual","Pontos do ano por prova, desafio e treinão, com pódio da equipe","🏅"],
  ["financeiro","Financeiro","Recebido, pendente e relação de pagamentos","R$"],
  ["mercadopago","Pagamentos","Mercado Pago: Pix/cartão, aprovados, pendentes, rejeitados","▣"],
  ["comprovantes","Comprovantes","Comprovantes registrados nas inscrições","▤"],
@@ -688,7 +732,7 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
 let tela="dashboard",editando=null;
 $("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
 $("#collapse").onclick=()=>$("#side").classList.toggle("mini");
@@ -1266,6 +1310,56 @@ mural(){
  </div>
  <div id="muralAdmLista"><p class="sub">Carregando mural…</p></div>`;
  muralAdmCarregar();
+},
+ranking(){
+ const anoAtual=new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}).slice(0,4);
+ $("#view").innerHTML=`
+ <div class="chart" style="max-width:720px;margin-bottom:18px">
+  <h3>🏅 Ranking Anual da Equipe — regras</h3>
+  <p class="sub">Os pontos são calculados <strong>ao vivo</strong> dos dados que já existem: <strong>resultado oficial</strong> importado, <strong>desafio do mês</strong> completado, <strong>presença em treinão</strong> e <strong>inscrição de prova confirmada</strong> (paga). Nada é inventado e mudar os pontos abaixo recalcula o ano inteiro na hora.</p>
+  <p class="sub">Na Área do Atleta, o ranking mostra <strong>só nome e pontos</strong> de quem aceitar aparecer. Aqui você vê todos, inclusive quem não aparece. Empate de pontos divide a posição.</p>
+  ${ONLINE?"":'<p class="sub"><strong>Abra o painel pelo endereço da Vercel, logado</strong>, para configurar o ranking.</p>'}
+  <form id="formRanking">
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:140px">Ano ativo<input name="anoAtivo" type="number" min="2020" max="2100" step="1" required value="${anoAtual}"></label>
+    <label style="flex:1;min-width:180px">Resultado oficial (pts)<input name="resultadoOficial" type="number" min="0" max="1000" step="1" required></label>
+    <label style="flex:1;min-width:180px">Bônus de pódio top 3 (pts)<input name="bonusPodio" type="number" min="0" max="1000" step="1" required></label>
+   </div>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:180px">Desafio completado (pts)<input name="desafioCompleto" type="number" min="0" max="1000" step="1" required></label>
+    <label style="flex:1;min-width:180px">Presença em treinão (pts)<input name="presencaTreinao" type="number" min="0" max="1000" step="1" required></label>
+    <label style="flex:1;min-width:180px">Prova confirmada (pts)<input name="provaConfirmada" type="number" min="0" max="1000" step="1" required></label>
+   </div>
+   <p class="erro" id="rankingAdmErro" style="color:#C0392B;min-height:20px"></p>
+   <p style="display:flex;gap:10px;flex-wrap:wrap">
+    <button class="btn" type="submit">Salvar regras</button>
+    <button class="btn ghost" type="button" id="btnRankingRecalcular">🔄 Recalcular agora</button>
+   </p>
+  </form>
+ </div>
+ <div class="chart" style="margin-bottom:18px">
+  <h3>🏆 Pódio e classificação</h3>
+  <label style="max-width:220px">Ano do ranking<select id="rankingAdmAno"></select></label>
+  <div id="rankingAdmLista" style="margin-top:14px"><p class="sub">Carregando ranking…</p></div>
+ </div>`;
+ rankingAdmCarregar();
+ $("#rankingAdmAno").onchange=e=>rankingAdmCarregar(e.target.value);
+ $("#btnRankingRecalcular").onclick=async()=>{
+  const{ok,j}=await rankingAdmApi({acao:"recalcular",ano:RANKADM.ano});
+  if(ok){rankingAdmRender(j);toast("Ranking recalculado 🏅")}
+  else toast(j.erro||"Erro ao recalcular.");
+ };
+ $("#formRanking").onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(e.target);
+  const regras={};
+  for(const k of ["resultadoOficial","bonusPodio","desafioCompleto","presencaTreinao","provaConfirmada"])
+   regras[k]=+f.get(k);
+  const{ok,j}=await rankingAdmApi({acao:"config",anoAtivo:+f.get("anoAtivo"),
+   regras,ano:RANKADM.ano});
+  if(ok){rankingAdmRender(j);toast("Regras do ranking salvas 🏅")}
+  else $("#rankingAdmErro").textContent=j.erro||"Erro ao salvar as regras.";
+ };
 },
 patrocinadores(){
  garantirPatrocinadores();

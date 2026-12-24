@@ -7,6 +7,7 @@ const emailSvc = require('./_email');
 const C = require('./_checkin');
 const ST = require('./_strava');
 const RES = require('./_resultados');
+const RANK = require('./_ranking');
 // Garante código de check-in das inscrições confirmadas do atleta e
 // anexa o QR (SVG) ao resumo. Salva só se gerou algum código novo.
 async function comCheckin(db, lista) {
@@ -368,6 +369,7 @@ const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
     treinos: await docTreinos(atleta.id),
     strava: ST.statusPublico(await ST.docStrava(atleta.id)),
     mural: await muralDoAtleta(atleta.id),
+    rankingAnual: { aparecer: (await docTreinos(atleta.id)).ranking.aparecer === true },
     resultadosOficiais: RES.resultadosDoAtleta(await RES.docResultados(), atleta, inscricoes),
     inscricoes: inscricoes.map(i => A.inscricaoResumo(db, i)),
     pagamentos: (db.pagamentos || []).filter(p => ids.has(p.inscricaoId))
@@ -427,6 +429,8 @@ async function docTreinos(atletaId) {
     registros: d && Array.isArray(d.registros) ? d.registros : [],
     metas: d && d.metas ? d.metas : { semanalKm: 0, mensalKm: 0 },
     desafio: d && d.desafio ? d.desafio : null,
+    desafios: d && d.desafios && typeof d.desafios === 'object' ? d.desafios : {},
+    ranking: d && d.ranking ? d.ranking : { aparecer: false },
     tenis: d && Array.isArray(d.tenis) ? d.tenis : []
   };
 }
@@ -635,6 +639,10 @@ const desafio = A.comAtleta(async (req, res, db, atleta) => {
   doc.desafio = { desafioId: atual.id, participa: d.participa === true,
     aparecer: d.participa === true && d.aparecer === true,
     atualizadoEm: new Date().toISOString() };
+  doc.desafios = doc.desafios || {};
+  doc.desafios[atual.id] = { participa: doc.desafio.participa,
+    aparecer: doc.desafio.aparecer, nome: atual.nome, mes: atual.mes,
+    metaKm: atual.metaKm, atualizadoEm: doc.desafio.atualizadoEm };
   await salvarDocTreinos(atleta.id, doc);
   if (!doc.desafio.participa) await removerMuralPorRef(atleta.id, 'desafio', atual.id);
   return res.json({ ok: true, ...(await montarDesafio(atleta)) });
@@ -662,6 +670,14 @@ const desafio_adm = async (req, res) => {
       criadoEm: mesmo ? anterior.criadoEm : new Date().toISOString(),
       atualizadoEm: new Date().toISOString()
     };
+    if (anterior && !mesmo) {
+      const hist = await A.kv.getJson('desafio/historico');
+      const lista = hist && Array.isArray(hist.desafios) ? hist.desafios : [];
+      if (!lista.some(x => x.id === anterior.id)) {
+        lista.push(anterior);
+        await A.kv.putJson('desafio/historico', { desafios: lista.slice(-60) });
+      }
+    }
     await A.kv.putJson('desafio/atual', novo);
     return res.json({ ok: true, desafio: novo });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
@@ -1066,6 +1082,134 @@ const mural_adm = async (req, res) => {
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
+// ---- Ranking Anual da Equipe (pontos por prova/desafio/treinão) ----
+// Cálculo ao vivo a partir dos dados existentes (api/_ranking.js), sem
+// snapshot: recalcular é só reler. Configuração em ranking/config (ADM).
+// Aparecer para os outros atletas é opt-in; ADM vê todos. Sem contato/CPF.
+async function configRanking() {
+  return RANK.normalizarConfig(await A.kv.getJson('ranking/config'));
+}
+async function entradasRanking(db) {
+  const contas = (await A.kv.listar('atleta/')).map(r => r.valor)
+    .filter(a => a && a.id && a.ativo !== false);
+  const treinosDocs = await A.kv.listar('treinos/');
+  const treinosPorAtleta = new Map(treinosDocs.map(item => [
+    item.chave.slice('treinos/'.length),
+    { registros: item.valor && Array.isArray(item.valor.registros) ? item.valor.registros : [],
+      desafio: item.valor && item.valor.desafio ? item.valor.desafio : null,
+      desafios: item.valor && item.valor.desafios ? item.valor.desafios : {},
+      ranking: item.valor && item.valor.ranking ? item.valor.ranking : { aparecer: false } }
+  ]));
+  const atual = await desafioAtual();
+  const hist = await A.kv.getJson('desafio/historico');
+  const desafios = [...(hist && Array.isArray(hist.desafios) ? hist.desafios : []),
+    ...(atual ? [atual] : [])];
+  // Desafios que só existem na participação do atleta (edição antiga sem
+  // arquivo) também entram, com nome/mês/meta gravados na participação.
+  const idsDesafios = new Set(desafios.map(d => d.id));
+  for (const doc of treinosPorAtleta.values())
+    for (const [id, p] of Object.entries(doc.desafios || {}))
+      if (p && p.mes && !idsDesafios.has(id)) {
+        desafios.push({ id, nome: p.nome || 'Desafio do Mês', mes: p.mes, metaKm: p.metaKm });
+        idsDesafios.add(id);
+      }
+  return {
+    atletas: contas.map(a => ({ id: a.id, nome: a.nome, apelido: a.apelido || '',
+      numero: a.numero || '',
+      aparecer: !!(treinosPorAtleta.get(a.id) || {}).ranking?.aparecer })),
+    inscricoesPorAtleta: new Map(contas.map(a => [a.id, A.inscricoesDoAtleta(db, a)])),
+    eventosPorId: new Map((db.eventos || []).map(e => [e.id, e])),
+    resultados: (await RES.docResultados()).resultados,
+    treinoes: (await docTreinoes()).treinoes,
+    desafios, treinosPorAtleta
+  };
+}
+const linhaRankingPublica = (l, atletaId) => ({
+  posicao: l.posicao, nome: l.nome, pontos: l.pontos,
+  detalhes: l.detalhes, eu: l.atletaId === atletaId
+});
+async function montarRanking(db, atleta, anoPedido) {
+  const config = await configRanking();
+  const entradas = await entradasRanking(db);
+  const ano = RANK.anoDe(anoPedido) || config.anoAtivo;
+  const { regras, linhas } = RANK.calcularRanking(entradas, config.regras, ano);
+  const minha = linhas.find(l => l.atletaId === atleta.id) || null;
+  const doc = await docTreinos(atleta.id);
+  const aparecer = doc.ranking.aparecer === true;
+  // Posição do atleta entre quem aparece (+ ele mesmo, mesmo fora do mural
+  // do ranking): mostra onde ele estaria, sem expor quem não aceitou.
+  const visiveis = linhas.filter(l => l.aparecer || l.atletaId === atleta.id);
+  let minhaPosicao = null;
+  if (minha) {
+    const ordenadas = visiveis.slice();
+    let pos = 0, anterior = null;
+    ordenadas.forEach((l, i) => {
+      if (l.pontos !== anterior) { pos = i + 1; anterior = l.pontos; }
+      if (l.atletaId === atleta.id) minhaPosicao = pos;
+    });
+  }
+  return {
+    ano, anoAtivo: config.anoAtivo, regras,
+    anos: RANK.anosDisponiveis(entradas, config.anoAtivo),
+    aparecer,
+    meu: minha ? { pontos: minha.pontos, detalhes: minha.detalhes,
+      pontosDetalhe: minha.pontosDetalhe, posicao: minhaPosicao } : null,
+    totalVisiveis: linhas.filter(l => l.aparecer).length,
+    ranking: linhas.filter(l => l.aparecer)
+      .slice(0, 200).map(l => linhaRankingPublica(l, atleta.id))
+  };
+}
+const ranking = A.comAtleta(async (req, res, db, atleta) => {
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  if (req.method === 'GET') {
+    const ano = new URL(req.url, 'https://x').searchParams.get('ano');
+    return res.json({ ok: true, ...(await montarRanking(db, atleta, ano)) });
+  }
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  if (d.acao !== 'aparecer') return res.status(400).json({ erro: 'Ação inválida.' });
+  if (!(await limiteEscrita(atleta.id)))
+    return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
+  const doc = await docTreinos(atleta.id);
+  doc.ranking = { aparecer: d.aparecer === true, atualizadoEm: new Date().toISOString() };
+  await salvarDocTreinos(atleta.id, doc);
+  return res.json({ ok: true, ...(await montarRanking(db, atleta, d.ano)) });
+});
+
+// ADM: regras/ano ativo editáveis, ranking completo (todos) e recálculo.
+const ranking_adm = async (req, res) => {
+  try {
+    if (!(await autenticado(req)))
+      return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    const db = A.garantirColecoes(await A.ler());
+    const responder = async anoPedido => {
+      const config = await configRanking();
+      const entradas = await entradasRanking(db);
+      const ano = RANK.anoDe(anoPedido) || config.anoAtivo;
+      const { regras, linhas } = RANK.calcularRanking(entradas, config.regras, ano);
+      return { ok: true, ano, config, regras,
+        anos: RANK.anosDisponiveis(entradas, config.anoAtivo),
+        totalAtletas: entradas.atletas.length,
+        ranking: linhas.map(l => ({ posicao: l.posicao, nome: l.nome,
+          numero: l.numero, pontos: l.pontos, detalhes: l.detalhes,
+          pontosDetalhe: l.pontosDetalhe, aparecer: l.aparecer })) };
+    };
+    if (req.method === 'GET')
+      return res.json(await responder(new URL(req.url, 'https://x').searchParams.get('ano')));
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    if (d.acao === 'recalcular') return res.json(await responder(d.ano));
+    if (d.acao !== 'config') return res.status(400).json({ erro: 'Ação inválida.' });
+    const anoAtivo = RANK.anoDe(d.anoAtivo);
+    if (!anoAtivo) return res.status(400).json({ erro: 'Ano ativo inválido.' });
+    const config = { anoAtivo, regras: RANK.normalizarRegras(d.regras),
+      atualizadoEm: new Date().toISOString() };
+    await A.kv.putJson('ranking/config', config);
+    return res.json(await responder(d.ano || anoAtivo));
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
 // ---- Strava: conectar (OAuth), importar corridas, desconectar ----
 // Tokens ficam só no servidor (KV privado). Sem STRAVA_CLIENT_ID/SECRET na
 // Vercel, responde "aguardando ativação" sem quebrar a Área do Atleta.
@@ -1157,5 +1301,6 @@ module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me':
   'treinoes': treinoes, 'treinoes-adm': treinoes_adm,
   'percursos': percursos, 'percursos-adm': percursos_adm,
   'mural': mural, 'mural-adm': mural_adm,
+  'ranking': ranking, 'ranking-adm': ranking_adm,
   'strava': strava, 'strava-callback': strava_callback,
   'resultados': RES.resultados, 'resultados-adm': RES.resultados_adm };

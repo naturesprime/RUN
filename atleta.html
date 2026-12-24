@@ -184,6 +184,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="treinoes">👥 Treinão da Equipe</button>
     <button data-tela="percursos">🗺️ Percursos da Equipe</button>
     <button data-tela="mural">👏 Mural da Equipe</button>
+    <button data-tela="ranking">🏅 Ranking Anual</button>
     <button data-tela="retrospectiva">🎉 Retrospectiva</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
@@ -514,6 +515,13 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <p class="sub">Treinos e conquistas que os atletas <strong>escolheram compartilhar</strong>. Dê 👏 kudos para incentivar a equipe! Só atletas logados veem o mural, e ele mostra apenas nome, treino/conquista e data.</p>
      <div class="aviso">🔒 <strong>Seus treinos são privados por padrão.</strong> Para aparecer aqui, use <strong>👏 Compartilhar no mural</strong> em um treino em <strong>📓 Meus Treinos</strong> ou na conquista do <strong>🏆 Desafio do Mês</strong>. Você pode tirar do mural quando quiser.</div>
      <div id="muralConteudo" class="sub" style="margin-top:16px">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-ranking">
+     <h2>🏅 Ranking Anual da Equipe</h2>
+     <p class="sub">Pontos do ano por prova, desafio e treinão — só com dados já registrados aqui. O ranking mostra <strong>só nome e pontos</strong>, e só de quem aceitar aparecer. Você vê seus pontos mesmo sem aparecer. 💚</p>
+     <label>Ano<select id="rankingAno"></select></label>
+     <div id="rankingConteudo" class="sub" style="margin-top:16px">Carregando…</div>
     </div>
 
     <div class="card tela oculto" id="tela-retrospectiva">
@@ -1943,6 +1951,77 @@ async function carregarMural(){
  renderizarMural(j.itens||[]);
 }
 
+// ===== Ranking Anual da Equipe (servidor, opt-in para aparecer) =====
+let rankingAtual=null;
+function rankingRegrasHtml(r){
+ const item=(icone,texto,pontos)=>'<div class="stat"><b>'+pontos+' pts</b><span>'+icone+" "+texto+"</span></div>";
+ return '<h3 style="margin:20px 0 10px">Como pontuar</h3><div class="stats">'
+  +item("🏅","por resultado oficial",r.resultadoOficial)
+  +item("🥇","bônus de pódio (top 3 geral/categoria)",r.bonusPodio)
+  +item("🏆","por desafio do mês completado",r.desafioCompleto)
+  +item("👥","por presença em treinão",r.presencaTreinao)
+  +item("🏁","por prova com inscrição confirmada",r.provaConfirmada)
+  +'</div><p class="sub" style="font-size:13px">Resultado oficial é o importado pela equipe; desafio conta quando você bate a meta de km do mês; treinão conta com presença marcada no dia. Empate de pontos divide a posição.</p>';
+}
+function renderizarRanking(j){
+ rankingAtual=j;
+ const sel=$("#rankingAno");
+ const anos=j.anos&&j.anos.length?j.anos:[j.ano];
+ sel.innerHTML=anos.map(a=>'<option value="'+a+'"'+(a===j.ano?" selected":"")+">"+a+"</option>").join("");
+ const medalha=pos=>pos===1?"🥇":pos===2?"🥈":pos===3?"🥉":pos+"º";
+ const detalhe=d=>d.resultados+" resultado(s)"+(d.podios?" · "+d.podios+" pódio(s)":"")
+  +" · "+d.desafios+" desafio(s) · "+d.treinoes+" treinão(ões) · "+d.provas+" prova(s)";
+ let html="";
+ if(j.meu){
+  html+='<div class="stats">'
+   +'<div class="stat"><b>'+j.meu.pontos+' pts</b><span>seus pontos em '+j.ano+"</span></div>"
+   +'<div class="stat"><b>'+(j.meu.posicao?medalha(j.meu.posicao):"—")+'</b><span>'+(j.aparecer?"sua posição no ranking":"posição se você aparecer")+"</span></div>"
+   +"</div>"
+   +'<p class="sub">'+esc(detalhe(j.meu.detalhes))+"</p>"
+   +'<p style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost sm" type="button" id="btnCertRanking">🎓 Certificado do ranking</button></p>';
+ }else{
+  html+='<div class="aviso">Você ainda não pontuou em '+j.ano+'. Inscreva-se em uma prova da equipe, complete o desafio do mês ou venha a um treinão para entrar no ranking! 🏃</div>';
+ }
+ html+='<label style="display:flex;gap:10px;align-items:center;font-weight:700;margin:16px 0">'
+  +'<input type="checkbox" id="rankingAparecer" style="width:auto"'+(j.aparecer?" checked":"")+'> Quero aparecer no ranking (só nome e pontos)</label>'
+  +'<p class="erro" id="rankingErro"></p>';
+ const podio=j.ranking.filter(l=>l.posicao<=3);
+ if(podio.length){
+  html+='<h3 style="margin:20px 0 10px">🏆 Pódio de '+j.ano+'</h3><div class="stats">'
+   +podio.map(l=>'<div class="stat"><b>'+medalha(l.posicao)+" "+esc(l.nome)+'</b><span>'+l.pontos+" pts"+(l.eu?" · você 💚":"")+"</span></div>").join("")
+   +"</div>";
+ }
+ html+='<h3 style="margin:20px 0 10px">Ranking '+j.ano+"</h3>";
+ if(!j.ranking.length){
+  html+='<p class="sub">Ninguém aceitou aparecer no ranking de '+j.ano+' ainda. Seja o primeiro marcando a opção acima! 🏅</p>';
+ }else{
+  html+='<div class="lista">'+j.ranking.map(l=>'<div class="item"><h3>'+medalha(l.posicao)+" "+esc(l.nome)+(l.eu?" 💚":"")
+   +'</h3><div class="meta"><strong>'+l.pontos+" pts</strong> · "+esc(detalhe(l.detalhes))+"</div></div>").join("")+"</div>";
+ }
+ html+=rankingRegrasHtml(j.regras);
+ $("#rankingConteudo").innerHTML=html;
+ const chk=$("#rankingAparecer");
+ if(chk)chk.onchange=async()=>{
+  try{
+   const novo=await api("/api/atleta/ranking",{method:"POST",
+    body:JSON.stringify({acao:"aparecer",aparecer:chk.checked,ano:j.ano})});
+   renderizarRanking(novo);
+  }catch(e){const b=$("#rankingErro");if(b)b.textContent=e.message;chk.checked=!chk.checked}
+ };
+ const btn=$("#btnCertRanking");
+ if(btn)btn.onclick=()=>gerarCertificado({titulo:"Ranking Anual "+j.ano,
+  conquista:(j.meu.posicao?j.meu.posicao+"º lugar · ":"")+j.meu.pontos+" pontos",
+  detalhes:[detalhe(j.meu.detalhes),"Ranking Anual da Equipe — Nature's Prime Run"],
+  data:new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}),
+  arquivo:"certificado-ranking-anual-"+j.ano});
+}
+async function carregarRanking(ano){
+ const j=await api("/api/atleta/ranking"+(ano?"?ano="+encodeURIComponent(ano):""));
+ renderizarRanking(j);
+}
+$("#rankingAno").addEventListener("change",e=>
+ carregarRanking(e.target.value).catch(err=>{$("#rankingConteudo").innerHTML='<p class="erro">'+esc(err.message)+"</p>"}));
+
 // ===== Certificado Digital (imagem gerada no navegador, sem backend) =====
 // CERTIFICADO-INICIO
 function certQuebrarTexto(ctx,texto,larguraMax){
@@ -2283,11 +2362,12 @@ function mostrarTela(tela){
  if(tela==="evolucao")carregarInscricoesEvolucao();
  if(tela==="treinos")carregarTreinos().catch(e=>{$("#treinosResumo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela==="ranking")carregarRanking().catch(e=>{$("#rankingConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="retrospectiva")carregarRetrospectiva().catch(e=>{$("#retroConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="mural")carregarMural().catch(e=>{$("#muralConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="percursos")carregarPercursos().catch(e=>{$("#percursosConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="treinoes")carregarTreinoes().catch(e=>{$("#treinoesConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="hidratacao"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural"&&tela!=="retrospectiva")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="hidratacao"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural"&&tela!=="retrospectiva"&&tela!=="ranking")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{
