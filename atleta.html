@@ -57,6 +57,13 @@ table.passagens td:last-child,table.passagens th:last-child{text-align:right;fon
 .opcoes button.on{background:var(--grn);border-color:var(--grn);color:#171A18}
 .aviso{background:#FDF6E3;border:1px solid #EFE0B8;border-radius:14px;padding:14px 16px;font-size:14px;line-height:1.55;margin:14px 0}
 .semana{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;background:#FFFFFF}
+.marcas{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.marcas button{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:#FFFFFF;color:var(--txt);font-weight:700;font-size:13px;cursor:pointer}
+.marcas button.on-feito{background:#EDF6DE;border-color:#CFE8AC;color:var(--grnd)}
+.marcas button.on-perdido{background:#F5F7F3;border-color:#C9D2C4;color:#3E463E}
+.marcas button.on-dor{background:#FDECEA;border-color:#F3C6C0;color:#B03A2E}
+.ajuste{background:#F2F8E8;border:1px solid #CFE8AC;border-radius:12px;padding:11px 14px;font-size:14px;line-height:1.55;margin:10px 0}
+.ajuste.dor{background:#FDF1F0;border-color:#F3C6C0}
 .semana h3{margin:0 0 4px;font-size:16px}.semana .fase{color:var(--grnd);font-weight:800;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
 table.treinos{width:100%;border-collapse:collapse;margin-top:10px;font-size:14.5px}
 table.treinos th,table.treinos td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -262,7 +269,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
 
     <div class="card tela oculto" id="tela-treino">
      <h2>📋 Plano de Treino</h2>
-     <p class="sub nao-imprimir">Escolha seu objetivo e receba um plano semanal progressivo, com semana de recuperação e redução antes da prova.</p>
+     <p class="sub nao-imprimir">Escolha seu objetivo e receba um plano semanal progressivo, com semana de recuperação e redução antes da prova. <strong>Marque cada treino</strong> como feito, perdido ou senti dor: o plano <strong>se ajusta sozinho</strong> na semana seguinte.</p>
      <div class="nao-imprimir">
       <label style="margin-bottom:6px">Objetivo</label>
       <div class="opcoes" id="treinoObjetivo">
@@ -290,7 +297,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
        <button class="btn ghost" type="button" id="btnImprimirPlano">🖨️ Imprimir</button>
       </p>
      </div>
-     <div class="aviso">⚠️ <strong>Plano geral de referência</strong> — não substitui treinador nem avaliação médica. A progressão é gradual (regra dos ~10% por semana, com semanas de recuperação). <strong>Sentiu dor que altera sua passada? Pare</strong> e procure orientação. Em dias de muito calor, reduza o ritmo e hidrate-se.</div>
+     <div class="aviso">⚠️ <strong>Plano geral de referência</strong> — não substitui treinador nem avaliação médica. A progressão é gradual (regra dos ~10% por semana, com semanas de recuperação). <strong>Sentiu dor que altera sua passada? Pare</strong> e procure orientação. Em dias de muito calor, reduza o ritmo e hidrate-se. <strong>Marcou dor?</strong> A semana seguinte fica leve e menor — se a dor persistir, procure um profissional de saúde antes de voltar a forçar.</div>
      <div id="planoResultado"></div>
     </div>
 
@@ -711,6 +718,78 @@ function planoParaTexto(plano){
  }
  return txt;
 }
+
+// ===== Plano Adaptativo: ajuste conforme cumprimento/dor =====
+// PLANO-ADAPTATIVO-INICIO
+// marcas: {"s<semana>-t<indice>":"feito"|"perdido"|"dor"}; faceis: {"s<semana>":true}
+function avaliarSemanaPlano(semana,marcas,faceis){
+ let feitos=0,perdidos=0,dores=0;
+ semana.treinos.forEach((t,i)=>{
+  const m=marcas&&marcas["s"+semana.numero+"-t"+i];
+  if(m==="feito")feitos++;else if(m==="perdido")perdidos++;else if(m==="dor")dores++;
+ });
+ const total=semana.treinos.length;
+ return{feitos,perdidos,dores,total,marcados:feitos+perdidos+dores,
+  completa:total>0&&feitos===total,facil:!!(faceis&&faceis["s"+semana.numero])};
+}
+function gerarPlanoAdaptado(planoOriginal,marcas,faceis){
+ const plano=JSON.parse(JSON.stringify(planoOriginal));
+ const ajustes=[]; // {semana,tipo,motivo}
+ let volumeAnteriorAjustado=null,anteriorFoiAjustada=false;
+ for(let idx=0;idx<plano.semanas.length;idx++){
+  const semana=plano.semanas[idx];
+  const ehProva=idx===plano.semanas.length-1;
+  let fator=1,semIntensidade=false;
+  if(idx>0){
+   const anterior=planoOriginal.semanas[idx-1];
+   const av=avaliarSemanaPlano(anterior,marcas,faceis);
+   if(av.dores>0){
+    fator=0.8;semIntensidade=true;
+    ajustes.push({semana:semana.numero,tipo:"dor",
+     motivo:"Ajustamos a semana "+semana.numero+" porque você marcou dor na semana "+anterior.numero
+      +": volume reduzido em ~20%, tiros e ritmo viraram corrida leve. Se a dor persistir, procure um profissional de saúde antes de forçar."});
+   }else if(av.perdidos>=2){
+    fator=0.8;
+    ajustes.push({semana:semana.numero,tipo:"perdidos",
+     motivo:"Ajustamos a semana "+semana.numero+" porque você perdeu "+av.perdidos+" treinos na semana "+anterior.numero
+      +": volume reduzido em ~20%, sem empilhar os treinos perdidos. Retomar com calma protege contra lesão."});
+   }else if(av.completa&&av.facil){
+    ajustes.push({semana:semana.numero,tipo:"facil",
+     motivo:"Semana "+anterior.numero+" completa e fácil: a semana "+semana.numero
+      +" segue a progressão normal do plano (sem saltos acima de ~10%)."});
+   }
+   // Teto de segurança: ao sair de uma semana ajustada (reduzida), nunca subir
+   // mais de ~10% sobre ela. Sem ajuste anterior, vale o plano original.
+   if(anteriorFoiAjustada&&volumeAnteriorAjustado>0&&!ehProva){
+    const volumeOriginal=semana.treinos.reduce((soma,t)=>soma+t.km,0);
+    const teto=volumeAnteriorAjustado*1.10;
+    if(volumeOriginal*fator>teto&&volumeOriginal>0){
+     fator=teto/volumeOriginal;
+     if(!ajustes.some(a=>a.semana===semana.numero))
+      ajustes.push({semana:semana.numero,tipo:"teto",
+       motivo:"A semana "+semana.numero+" foi limitada para não subir mais de ~10% sobre a semana anterior ajustada."});
+    }
+   }
+  }
+  if(fator!==1||semIntensidade){
+   for(const t of semana.treinos){
+    if(t.tipo==="prova")continue; // a prova nunca muda de distância
+    t.km=Math.max(2,arredondaKm(t.km*fator));
+    if(semIntensidade&&(t.tipo==="intervalado"||t.tipo==="fartlek"||t.tipo==="ritmo")){
+     t.tipo="leve";t.titulo="Corrida leve (ajustado)";
+     t.detalhe="Sem intensidade nesta semana por causa da dor marcada: ritmo bem confortável, conseguindo conversar. Se a dor voltar, pare e procure orientação.";
+     t.pace="bem leve (conversando)";
+    }
+   }
+   semana.volumeKm=Math.round(semana.treinos.reduce((soma,t)=>soma+t.km,0)*10)/10;
+   semana.ajustada=true;
+  }
+  volumeAnteriorAjustado=semana.treinos.reduce((soma,t)=>soma+t.km,0);
+  anteriorFoiAjustada=!!semana.ajustada;
+ }
+ return{plano,ajustes};
+}
+// PLANO-ADAPTATIVO-FIM
 // PLANO-TREINO-FIM
 let treinoCfg={objetivo:"10",nivel:"intermediario",dias:"4",h:0,m:0,s:0};
 try{const salvo=JSON.parse(localStorage.getItem("npr-plano-treino")||"null");if(salvo)treinoCfg=Object.assign(treinoCfg,salvo)}catch(e){}
@@ -718,24 +797,55 @@ function planoAtual(){
  return gerarPlanoTreino(parseFloat(treinoCfg.objetivo),treinoCfg.nivel,parseInt(treinoCfg.dias,10),
   (+treinoCfg.h||0)*3600+(+treinoCfg.m||0)*60+(+treinoCfg.s||0));
 }
+// Marcações do plano adaptativo, salvas neste aparelho por configuração de plano
+let adaptativoDados={};
+try{adaptativoDados=JSON.parse(localStorage.getItem("npr-plano-adaptativo")||"{}")||{}}catch(e){adaptativoDados={}}
+function assinaturaPlano(){return treinoCfg.objetivo+"|"+treinoCfg.nivel+"|"+treinoCfg.dias}
+function estadoAdaptativo(){
+ const a=assinaturaPlano();
+ if(!adaptativoDados[a]||typeof adaptativoDados[a]!=="object")adaptativoDados[a]={marcas:{},faceis:{}};
+ if(!adaptativoDados[a].marcas)adaptativoDados[a].marcas={};
+ if(!adaptativoDados[a].faceis)adaptativoDados[a].faceis={};
+ return adaptativoDados[a];
+}
+function salvarAdaptativo(){try{localStorage.setItem("npr-plano-adaptativo",JSON.stringify(adaptativoDados))}catch(e){}}
+function planoAdaptadoAtual(){
+ const estado=estadoAdaptativo();
+ return gerarPlanoAdaptado(planoAtual(),estado.marcas,estado.faceis);
+}
 function renderizarPlano(){
  for(const [id,chave] of [["treinoObjetivo","objetivo"],["treinoNivel","nivel"],["treinoDias","dias"]])
   document.querySelectorAll("#"+id+" button").forEach(b=>b.classList.toggle("on",b.dataset.v===String(treinoCfg[chave])));
  $("#treinoH").value=treinoCfg.h;$("#treinoM").value=treinoCfg.m;$("#treinoS").value=treinoCfg.s;
- const plano=planoAtual();
+ const {plano,ajustes}=planoAdaptadoAtual();
+ const estado=estadoAdaptativo();
+ const ajustePorSemana={};for(const a of ajustes)ajustePorSemana[a.semana]=a;
  const nomeObj=fmtKm(plano.objetivoKm)+" km";
  $("#planoResultado").innerHTML='<div class="resultado"><div class="rotulo">Seu plano</div><div class="valor" style="font-size:30px">'
   +nomeObj+" em "+plano.totalSemanas+' semanas</div><div class="sub" style="margin-top:6px">'
   +plano.diasSemana+" dias por semana · nível "+esc(plano.nivel)
   +(plano.paceAtual?" · paces calculados do seu tempo atual ("+fmtPace(plano.paceAtual)+")":" · sem tempo atual, use a percepção de esforço indicada")
   +"</div></div>"
-  +plano.semanas.map(s=>'<div class="semana"><span class="fase">'+esc(s.fase)+'</span><h3>Semana '+s.numero
+  +(ajustes.length?'<div class="ajuste nao-imprimir"><strong>🔄 Seu plano foi ajustado:</strong><br>'
+    +ajustes.map(a=>esc(a.motivo)).join("<br>")
+    +'<br><button class="btn ghost sm" type="button" id="btnPlanoOriginal" style="margin-top:10px">↩️ Voltar ao plano original</button></div>'
+    :'<p class="sub nao-imprimir" style="font-size:13.5px">Marque os treinos de cada semana (feito, perdido ou senti dor) e o plano ajusta a semana seguinte automaticamente.</p>')
+  +plano.semanas.map(s=>'<div class="semana"><span class="fase">'+esc(s.fase)+(s.ajustada?" · ajustada":"")+'</span><h3>Semana '+s.numero
    +' <span class="sub" style="font-weight:600;font-size:13.5px">· volume aprox. '+fmtKm(s.volumeKm)+' km</span></h3>'
+   +(ajustePorSemana[s.numero]?'<div class="ajuste'+(ajustePorSemana[s.numero].tipo==="dor"?" dor":"")+'">'+esc(ajustePorSemana[s.numero].motivo)+"</div>":"")
    +'<table class="treinos"><tr><th>Dia</th><th>Treino</th><th>Distância</th></tr>'
-   +s.treinos.map(t=>"<tr><td><strong>"+esc(t.dia)+"</strong></td><td><strong>"+esc(t.titulo)+"</strong>"
+   +s.treinos.map((t,i)=>{
+     const chave="s"+s.numero+"-t"+i,m=estado.marcas[chave]||"";
+     const btn=(v,rotulo)=>'<button type="button" data-marca="'+chave+'" data-v="'+v+'" class="'+(m===v?"on-"+v:"")+'">'+rotulo+"</button>";
+     return "<tr><td><strong>"+esc(t.dia)+"</strong></td><td><strong>"+esc(t.titulo)+"</strong>"
      +(t.pace?' <span class="badge grey">'+esc(t.pace)+"</span>":"")
-     +'<div class="meta">'+esc(t.detalhe)+"</div></td><td>"+fmtKm(t.km)+" km</td></tr>").join("")
-   +'</table><p class="sub" style="font-size:13px;margin:10px 0 0">Demais dias: descanso (ou caminhada leve / mobilidade).</p></div>').join("");
+     +(m==="dor"?' <span class="badge red">dor marcada</span>':m==="feito"?' <span class="badge ok">feito</span>':m==="perdido"?' <span class="badge grey">perdido</span>':"")
+     +'<div class="meta">'+esc(t.detalhe)+"</div>"
+     +(t.tipo==="prova"?"":'<div class="marcas nao-imprimir">'+btn("feito","✅ Feito")+btn("perdido","⏭️ Perdido")+btn("dor","🤕 Senti dor")+"</div>")
+     +"</td><td>"+fmtKm(t.km)+" km</td></tr>"}).join("")
+   +'</table><p class="sub" style="font-size:13px;margin:10px 0 0">Demais dias: descanso (ou caminhada leve / mobilidade).</p>'
+   +(s.numero<plano.totalSemanas?'<label class="nao-imprimir" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px;cursor:pointer"><input type="checkbox" data-facil="s'+s.numero+'" '+(estado.faceis["s"+s.numero]?"checked":"")+' style="width:20px;height:20px"> Cumpri a semana e achei fácil</label>':"")
+   +"</div>").join("");
  try{localStorage.setItem("npr-plano-treino",JSON.stringify(treinoCfg))}catch(e){}
 }
 for(const [id,chave] of [["treinoObjetivo","objetivo"],["treinoNivel","nivel"],["treinoDias","dias"]])
@@ -744,8 +854,27 @@ for(const [id,chave] of [["treinoObjetivo","objetivo"],["treinoNivel","nivel"],[
  });
 for(const [id,chave] of [["treinoH","h"],["treinoM","m"],["treinoS","s"]])
  document.getElementById(id).addEventListener("input",e=>{treinoCfg[chave]=e.target.value;renderizarPlano()});
+$("#planoResultado").addEventListener("click",e=>{
+ const estado=estadoAdaptativo();
+ if(e.target.closest("#btnPlanoOriginal")){
+  estado.marcas={};estado.faceis={};salvarAdaptativo();renderizarPlano();return;
+ }
+ const b=e.target.closest("[data-marca]");if(!b)return;
+ const chave=b.dataset.marca;
+ if(estado.marcas[chave]===b.dataset.v)delete estado.marcas[chave];
+ else estado.marcas[chave]=b.dataset.v;
+ salvarAdaptativo();renderizarPlano();
+});
+$("#planoResultado").addEventListener("change",e=>{
+ const c=e.target.closest("[data-facil]");if(!c)return;
+ const estado=estadoAdaptativo();
+ if(c.checked)estado.faceis[c.dataset.facil]=true;else delete estado.faceis[c.dataset.facil];
+ salvarAdaptativo();renderizarPlano();
+});
 $("#btnBaixarPlano").onclick=()=>{
- const blob=new Blob([planoParaTexto(planoAtual())],{type:"text/plain;charset=utf-8"});
+ const {plano,ajustes}=planoAdaptadoAtual();
+ const texto=planoParaTexto(plano)+(ajustes.length?"\nAJUSTES DO PLANO ADAPTATIVO\n"+ajustes.map(a=>"- "+a.motivo).join("\n")+"\n":"");
+ const blob=new Blob([texto],{type:"text/plain;charset=utf-8"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
  a.download="plano-de-treino-natures-prime-run.txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
