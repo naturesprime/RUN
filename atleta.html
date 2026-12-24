@@ -62,7 +62,23 @@ table.treinos{width:100%;border-collapse:collapse;margin-top:10px;font-size:14.5
 table.treinos th,table.treinos td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 table.treinos th{color:var(--mut);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
 table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
-@media print{body{background:#FFFFFF}.top,.menu,h1,.sub,#authBox,.nao-imprimir{display:none!important}.layout{grid-template-columns:1fr}.card{border:0;box-shadow:none;margin:0;padding:0}.tela{display:none!important}#tela-treino{display:block!important}}
+.check-progresso{background:#EDF6DE;border:1px solid #CFE8AC;border-radius:16px;padding:18px;margin:16px 0;text-align:center}
+.check-progresso .valor{font-size:34px;font-weight:900;line-height:1.1}
+.check-barra{height:14px;background:#FFFFFF;border:1px solid #CFE8AC;border-radius:999px;overflow:hidden;margin-top:10px}
+.check-barra i{display:block;height:100%;background:var(--grn);border-radius:999px;transition:width .25s}
+.check-secao{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;background:#FFFFFF}
+.check-secao h3{margin:0 0 4px;font-size:17px}
+.check-item{display:flex;gap:12px;align-items:flex-start;padding:13px 10px;border-bottom:1px solid var(--line);margin:0;cursor:pointer;border-radius:10px}
+.check-item:last-child{border-bottom:0}
+.check-item:hover{background:#F7FAF2}
+.check-item input{width:26px;height:26px;flex:0 0 26px;margin:1px 0 0;accent-color:#57851F;cursor:pointer}
+.check-item .txt{flex:1;font-size:15px;line-height:1.45}
+.check-item .det{display:block;color:var(--mut);font-size:13.5px;font-weight:550;margin-top:2px}
+.check-item.feito .txt{color:var(--mut);text-decoration:line-through}
+.check-hora{flex:0 0 auto;background:#EDF6DE;color:var(--grnd);border:1px solid #CFE8AC;border-radius:999px;padding:3px 10px;font-weight:900;font-size:13px;white-space:nowrap}
+.alimento-toggle{display:flex;gap:12px;align-items:center;background:#FDF6E3;border:1px solid #EFE0B8;border-radius:14px;padding:14px 16px;cursor:pointer;font-size:15px}
+.alimento-toggle input{width:26px;height:26px;flex:0 0 26px;accent-color:#57851F}
+@media print{body{background:#FFFFFF}.top,.menu,h1,.sub,#authBox,.nao-imprimir{display:none!important}.layout{grid-template-columns:1fr}.card{border:0;box-shadow:none;margin:0;padding:0}.tela{display:none!important}.tela.imprimir{display:block!important}}
 </style>
 </head>
 <body>
@@ -129,6 +145,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="historico">Histórico de corridas</button>
     <button data-tela="pace">🏃 Calculadora de Pace</button>
     <button data-tela="treino">📋 Plano de Treino</button>
+    <button data-tela="checklist">✅ Checklist de Prova</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -260,6 +277,35 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      </div>
      <div class="aviso">⚠️ <strong>Plano geral de referência</strong> — não substitui treinador nem avaliação médica. A progressão é gradual (regra dos ~10% por semana, com semanas de recuperação). <strong>Sentiu dor que altera sua passada? Pare</strong> e procure orientação. Em dias de muito calor, reduza o ritmo e hidrate-se.</div>
      <div id="planoResultado"></div>
+    </div>
+
+    <div class="card tela oculto" id="tela-checklist">
+     <h2>✅ Checklist de Prova</h2>
+     <p class="sub nao-imprimir">Preencha o que souber da prova e siga a linha do tempo: véspera, manhã, durante e depois. As marcações ficam salvas neste aparelho.</p>
+     <div class="nao-imprimir">
+      <div class="grid">
+       <label>Nome da prova (opcional)<input id="checkNome" type="text" placeholder="Ex.: São Silvestre do Cerrado"></label>
+       <label>Data e hora da largada (opcional)<input id="checkData" type="datetime-local"></label>
+       <label>Cidade / local (opcional)<input id="checkLocal" type="text" placeholder="Ex.: Goiânia — Shopping Cerrado"></label>
+       <label class="grande">Distância (km)<input id="checkDist" type="number" inputmode="decimal" min="0" step="0.1" value="10"></label>
+      </div>
+      <label style="margin-bottom:6px">Distâncias rápidas</label>
+      <div class="opcoes" id="checkDistancias">
+       <button type="button" data-v="3">3 km</button><button type="button" data-v="5">5 km</button>
+       <button type="button" data-v="7">7 km</button><button type="button" data-v="10">10 km</button>
+       <button type="button" data-v="15">15 km</button><button type="button" data-v="21.0975">21 km</button>
+       <button type="button" data-v="42.195">42 km</button>
+      </div>
+      <label class="alimento-toggle"><input type="checkbox" id="checkAlimento"><span><strong>A prova pede 1 kg de alimento</strong><br><small>Marque para incluir na lista (ou o valor alternativo, se a prova aceitar).</small></span></label>
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+       <button class="btn" type="button" id="btnBaixarChecklist">⬇️ Baixar checklist (.txt)</button>
+       <button class="btn ghost" type="button" id="btnImprimirChecklist">🖨️ Imprimir</button>
+       <button class="btn ghost" type="button" id="btnLimparChecklist">🧹 Limpar marcações</button>
+      </p>
+     </div>
+     <div class="aviso">⚠️ <strong>Regra de ouro: nada novo no dia da prova</strong> — nem tênis, nem roupa, nem comida, nem gel. Use só o que você já testou nos treinos. E leve <strong>documento com foto + QR de check-in</strong> (está em Minhas inscrições).</div>
+     <div id="checklistResumo"></div>
+     <div id="checklistResultado"></div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -598,13 +644,170 @@ $("#btnBaixarPlano").onclick=()=>{
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
  a.download="plano-de-treino-natures-prime-run.txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
-$("#btnImprimirPlano").onclick=()=>window.print();
+$("#btnImprimirPlano").onclick=()=>{document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("imprimir",t.id==="tela-treino"));window.print()};
 renderizarPlano();
+
+// ===== Checklist de Prova (cálculo no navegador, sem backend) =====
+// CHECKLIST-INICIO
+function horariosProva(largadaISO){
+ if(!largadaISO)return null;
+ const largada=new Date(largadaISO);
+ if(isNaN(largada))return null;
+ const menos=min=>new Date(largada.getTime()-min*60000);
+ return{largada,acordar:menos(180),cafe:menos(150),cafeJanela:[menos(180),menos(120)],
+  chegada:menos(60),aquecimento:menos(25),alinhar:menos(10)};
+}
+const fmtHora=d=>d?String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"):"";
+const fmtDataHoraCurta=d=>d?String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+" às "+fmtHora(d):"";
+function gerarChecklist(cfg){
+ const dist=parseFloat(cfg&&cfg.distancia)||0;
+ const h=horariosProva(cfg&&cfg.data);
+ const alimento=!!(cfg&&cfg.alimento);
+ const gelVespera=dist>=15?"Separar os géis/isotônico já testados nos treinos (quantidade do seu plano)."
+  :dist>=10?"Se a prova dura mais de ~1h para você, separar 1 gel já testado (opcional)."
+  :"Gel geralmente não é necessário nesta distância — água nos postos basta para a maioria.";
+ const duranteGel=dist>=35?"Gel a cada 30–45 min a partir dos ~45 min, com água, como você treinou. Não pule as doses no começo."
+  :dist>=18?"1 gel por volta de 45–60 min e outro a cada 30–45 min, sempre com água, como você treinou."
+  :dist>=10?"Se passar de ~1h de prova, 1 gel por volta da metade pode ajudar — só se já testou."
+  :"Sem gel: foque em ritmo e água nos postos.";
+ const duranteAgua=dist>=18?"Beba em todos os postos, em goles pequenos; em prova longa, inclua isotônico/sódio como treinou."
+  :"Pegue água nos postos mesmo sem muita sede, em goles pequenos, sem parar de vez se conseguir.";
+ const item=(id,texto,detalhe,hora)=>({id,texto,detalhe:detalhe||"",hora:hora||""});
+ const vespera=[
+  item("kit","Retirar o kit e conferir tudo","Número de peito, chip (se houver), camiseta e alfinetes/prendedores. Confira seu nome e distância."),
+  item("numero","Deixar o número de peito pronto","Prenda na camiseta ou deixe junto dela, visível na frente."),
+  item("roupa","Separar a roupa completa da prova","Camiseta, bermuda/shorts, meias e roupa íntima já testados. Nada estreando amanhã!"),
+  item("tenis","Tênis conhecido, já amaciado","O mesmo dos treinos. Confira cadarços e palmilha."),
+  item("gel","Alimentação da prova separada",gelVespera),
+  item("documento","Documento com foto + QR de check-in","QR em Minhas inscrições aqui na Área do Atleta. Baixe/print para não depender de internet."),
+  item("sol","Protetor solar, boné/viseira e óculos","Separe hoje para não esquecer na correria da manhã."),
+  item("relogio","Relógio/celular carregados","E fone, se você usa. Deixe a playlist pronta hoje."),
+  item("trajeto","Conferir trajeto, estacionamento e local da tenda",(cfg&&cfg.local)?"Local informado: "+cfg.local+". Saia com folga para trânsito e filas.":"Veja como chegar e onde fica a concentração/tenda da equipe."),
+  item("jantar","Jantar leve e conhecido + hidratação","Carboidrato que você já come (arroz, massa, batata). Evite fritura, álcool e comida nova."),
+  item("dormir","Dormir cedo, despertador programado",h?"Acordar às "+fmtHora(h.acordar)+" para a largada das "+fmtHora(h.largada)+".":"Conte 3h antes da largada para acordar sem pressa.")
+ ];
+ if(alimento)vespera.splice(6,0,item("alimento","Separar 1 kg de alimento não perecível","Confira as regras da prova (itens aceitos) ou o valor alternativo, se ela aceitar. Deixe junto do kit."));
+ const manha=[
+  item("acordar","Acordar e levantar sem pressa","Tempo para banheiro, café e se arrumar com calma.",h?fmtHora(h.acordar):"3h antes"),
+  item("cafe","Café da manhã conhecido","Pão/torrada, banana, aveia, café — o que você já testou. Nada novo!",h?fmtHora(h.cafeJanela[0])+"–"+fmtHora(h.cafeJanela[1]):"2–3h antes"),
+  item("hidratar-antes","Hidratar aos poucos","Goles de água até a largada, sem exagerar de uma vez."),
+  item("vestir","Vestir a roupa separada + protetor solar","Número de peito visível, chip no tênis/tornozelo se a prova usar."),
+  item("levar","Conferir antes de sair de casa","Documento, QR de check-in"+(alimento?", alimento":"")+", gel, garrafa e roupa seca para depois."),
+  item("chegada","Chegar ao local e passar na tenda da equipe","Presença marcada, foto da equipe e últimos ajustes.",h?fmtHora(h.chegada):"1h antes"),
+  item("banheiro","Banheiro e guardar volumes","Faça isso antes do aquecimento para não pegar fila em cima da hora."),
+  item("aquecimento","Aquecimento leve","10 min de trote bem leve + mobilidade + 3–4 acelerações curtas.",h?fmtHora(h.aquecimento):"25 min antes"),
+  item("alinhar","Alinhar no seu ritmo de largada","Não largue na frente dos mais rápidos; comece controlado.",h?fmtHora(h.alinhar):"10 min antes")
+ ];
+ const durante=[
+  item("largada","Largar controlado","Primeiro km mais lento que o ritmo alvo. Quem larga voando, quebra no final."),
+  item("ritmo","Seguir seu ritmo planejado","Use a Calculadora de Pace aqui da Área do Atleta para os tempos de passagem."),
+  item("agua","Hidratação nos postos",duranteAgua),
+  item("gel-durante","Alimentação durante a prova",duranteGel),
+  item("corpo","Ouvir o corpo","Dor forte, tontura ou mal-estar: reduza ou pare e procure a equipe médica. Nenhuma medalha vale sua saúde."),
+  item("final","Último km: progressivo","Se sobrou fôlego, acelere aos poucos e sorria para a foto da chegada 📸")
+ ];
+ const depois=[
+  item("caminhar","Caminhar alguns minutos","Não pare de uma vez ao cruzar a linha; siga andando e respirando."),
+  item("hidratar-depois","Hidratar e repor sais","Água/isotônico e a fruta do kit logo após a chegada."),
+  item("comer","Comer em até ~1h","Proteína + carboidrato para recuperar (ex.: ovos, frango, arroz, banana)."),
+  item("alongar","Alongar leve, sem forçar","Mobilidade suave hoje; o corpo recupera melhor com movimento leve."),
+  item("medalha","Foto com a medalha e a equipe 🏅","Registre a conquista e marque @naturesprime_run."),
+  item("trocar","Trocar para roupa seca","Evita esfriar o corpo suado, principalmente se for viajar de volta."),
+  item("resultado","Conferir resultado e registrar","Anote seu tempo e como se sentiu — isso ajuda a planejar a próxima prova.")
+ ];
+ return[
+  {id:"vespera",titulo:"🌙 Véspera da prova",descricao:"Deixe tudo pronto hoje para acordar só e sair.",itens:vespera},
+  {id:"manha",titulo:"☀️ Manhã da prova",descricao:h?"Largada "+fmtDataHoraCurta(h.largada)+(cfg&&cfg.nome?" · "+cfg.nome:"")+(cfg&&cfg.local?" · "+cfg.local:""):"Horários relativos à largada — informe a data/hora para ver os horários exatos.",itens:manha},
+  {id:"durante",titulo:"🏃 Durante a prova",descricao:dist?"Estratégia para "+String(dist).replace(".",",")+" km.":"Estratégia geral de prova.",itens:durante},
+  {id:"depois",titulo:"🏅 Depois da chegada",descricao:"Recuperar bem faz parte do treino.",itens:depois}
+ ];
+}
+function progressoChecklist(secoes,marcados){
+ let total=0,feitos=0;
+ for(const s of secoes)for(const i of s.itens){total++;if(marcados&&marcados[i.id])feitos++}
+ return{feitos,total,percentual:total?Math.round(feitos/total*100):0};
+}
+function checklistParaTexto(cfg,secoes,marcados){
+ const h=horariosProva(cfg&&cfg.data);
+ let txt="CHECKLIST DE PROVA — Nature's Prime Run\n";
+ if(cfg&&cfg.nome)txt+="Prova: "+cfg.nome+"\n";
+ if(h)txt+="Largada: "+fmtDataHoraCurta(h.largada)+"\n";
+ if(cfg&&cfg.local)txt+="Local: "+cfg.local+"\n";
+ if(cfg&&parseFloat(cfg.distancia)>0)txt+="Distância: "+String(parseFloat(cfg.distancia)).replace(".",",")+" km\n";
+ txt+="\n⚠️ Nada novo no dia da prova (tênis, roupa, comida, gel). Leve documento com foto + QR de check-in.\n";
+ for(const s of secoes){
+  txt+="\n"+s.titulo+"\n";
+  for(const i of s.itens)
+   txt+=(marcados&&marcados[i.id]?"[x] ":"[ ] ")+(i.hora?"("+i.hora+") ":"")+i.texto+(i.detalhe?"\n      "+i.detalhe:"")+"\n";
+ }
+ const p=progressoChecklist(secoes,marcados);
+ txt+="\nProgresso: "+p.feitos+" de "+p.total+" itens ("+p.percentual+"%)\n";
+ return txt;
+}
+// CHECKLIST-FIM
+let checkCfg={nome:"",data:"",local:"",distancia:"10",alimento:false,marcados:{}};
+try{const salvo=JSON.parse(localStorage.getItem("npr-checklist-prova")||"null");if(salvo)checkCfg=Object.assign(checkCfg,salvo)}catch(e){}
+if(!checkCfg.marcados||typeof checkCfg.marcados!=="object")checkCfg.marcados={};
+function salvarChecklist(){try{localStorage.setItem("npr-checklist-prova",JSON.stringify(checkCfg))}catch(e){}}
+function atualizarProgressoChecklist(secoes){
+ const p=progressoChecklist(secoes||gerarChecklist(checkCfg),checkCfg.marcados);
+ $("#checklistResumo").innerHTML='<div class="check-progresso"><div class="rotulo" style="color:var(--grnd);font-weight:800;font-size:14px;text-transform:uppercase;letter-spacing:.05em">Seu progresso</div>'
+  +'<div class="valor">'+p.percentual+'%</div><div class="sub">'+p.feitos+" de "+p.total+" itens prontos"
+  +(p.percentual===100?" — tudo pronto, boa prova! 🏁💚":"")+'</div>'
+  +'<div class="check-barra"><i style="width:'+p.percentual+'%"></i></div></div>';
+}
+function renderizarChecklist(){
+ $("#checkNome").value=checkCfg.nome||"";$("#checkData").value=checkCfg.data||"";
+ $("#checkLocal").value=checkCfg.local||"";$("#checkDist").value=checkCfg.distancia||"";
+ $("#checkAlimento").checked=!!checkCfg.alimento;
+ document.querySelectorAll("#checkDistancias button").forEach(b=>
+  b.classList.toggle("on",Math.abs(parseFloat(b.dataset.v)-parseFloat(checkCfg.distancia))<0.001));
+ const secoes=gerarChecklist(checkCfg);
+ atualizarProgressoChecklist(secoes);
+ $("#checklistResultado").innerHTML=secoes.map(s=>'<div class="check-secao"><h3>'+esc(s.titulo)+'</h3>'
+  +'<p class="sub" style="margin:0 0 8px">'+esc(s.descricao)+'</p>'
+  +s.itens.map(i=>'<label class="check-item'+(checkCfg.marcados[i.id]?" feito":"")+'">'
+    +'<input type="checkbox" data-check-item="'+esc(i.id)+'"'+(checkCfg.marcados[i.id]?" checked":"")+'>'
+    +'<span class="txt"><strong>'+esc(i.texto)+"</strong>"
+    +(i.detalhe?'<span class="det">'+esc(i.detalhe)+"</span>":"")+"</span>"
+    +(i.hora?'<span class="check-hora">'+esc(i.hora)+"</span>":"")
+    +"</label>").join("")
+  +"</div>").join("");
+ salvarChecklist();
+}
+for(const [id,chave] of [["checkNome","nome"],["checkData","data"],["checkLocal","local"],["checkDist","distancia"]])
+ document.getElementById(id).addEventListener("input",e=>{checkCfg[chave]=e.target.value;renderizarChecklist()});
+$("#checkAlimento").addEventListener("change",e=>{checkCfg.alimento=e.target.checked;renderizarChecklist()});
+$("#checkDistancias").addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;checkCfg.distancia=b.dataset.v;renderizarChecklist();
+});
+$("#checklistResultado").addEventListener("change",e=>{
+ const c=e.target.closest("[data-check-item]");if(!c)return;
+ if(c.checked)checkCfg.marcados[c.dataset.checkItem]=true;else delete checkCfg.marcados[c.dataset.checkItem];
+ c.closest(".check-item").classList.toggle("feito",c.checked);
+ atualizarProgressoChecklist();salvarChecklist();
+});
+$("#btnBaixarChecklist").onclick=()=>{
+ const blob=new Blob([checklistParaTexto(checkCfg,gerarChecklist(checkCfg),checkCfg.marcados)],{type:"text/plain;charset=utf-8"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download="checklist-de-prova-natures-prime-run.txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+function imprimirTela(id){
+ document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("imprimir",t.id===id));
+ window.print();
+}
+window.addEventListener("afterprint",()=>document.querySelectorAll(".tela.imprimir").forEach(t=>t.classList.remove("imprimir")));
+$("#btnImprimirChecklist").onclick=()=>imprimirTela("tela-checklist");
+$("#btnLimparChecklist").onclick=()=>{
+ if(!confirm("Limpar todas as marcações do checklist?"))return;
+ checkCfg.marcados={};renderizarChecklist();
+};
+renderizarChecklist();
 
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{
