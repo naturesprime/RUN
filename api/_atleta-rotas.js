@@ -412,7 +412,8 @@ async function docTreinos(atletaId) {
   return {
     registros: d && Array.isArray(d.registros) ? d.registros : [],
     metas: d && d.metas ? d.metas : { semanalKm: 0, mensalKm: 0 },
-    desafio: d && d.desafio ? d.desafio : null
+    desafio: d && d.desafio ? d.desafio : null,
+    tenis: d && Array.isArray(d.tenis) ? d.tenis : []
   };
 }
 async function salvarDocTreinos(atletaId, doc) { await A.kv.putJson(chaveTreinos(atletaId), doc); }
@@ -426,13 +427,57 @@ function inicioSemana(dataStr) { // segunda-feira da semana da data
 function somaKm(registros, filtro) {
   return arred2(registros.filter(filtro).reduce((t, r) => t + (+r.distanciaKm || 0), 0));
 }
+const DIA_MS = 24 * 3600 * 1000;
+const diaNum = dataStr => Math.floor(Date.parse(dataStr + 'T12:00:00Z') / DIA_MS);
+// Sequência (streak): semanas seguidas com >=1 treino e dias seguidos com
+// treino. A sequência atual continua "viva" se a semana/dia corrente ainda
+// não tem treino mas o período anterior tem (sem punir quem ainda vai treinar).
+function sequencia(registros, chaveFn, passo, atual) {
+  const periodos = [...new Set(registros.map(r => chaveFn(r.data)))].sort((a, b) => a - b);
+  if (!periodos.length) return { atual: 0, recorde: 0, viva: false };
+  let recorde = 1, corrida = 1;
+  for (let i = 1; i < periodos.length; i++) {
+    corrida = periodos[i] === periodos[i - 1] + passo ? corrida + 1 : 1;
+    if (corrida > recorde) recorde = corrida;
+  }
+  const ultimo = periodos[periodos.length - 1];
+  let atualSeq = 0;
+  if (ultimo === atual || ultimo === atual - passo) {
+    atualSeq = 1;
+    for (let i = periodos.length - 1; i > 0 && periodos[i - 1] === periodos[i] - passo; i--) atualSeq++;
+  }
+  return { atual: atualSeq, recorde, viva: atualSeq > 0 && ultimo === atual - passo };
+}
+function streakTreinos(doc) {
+  const hoje = hojeBR();
+  const semanaAtual = diaNum(inicioSemana(hoje));
+  return {
+    semanas: sequencia(doc.registros, d => diaNum(inicioSemana(d)), 7, semanaAtual),
+    dias: sequencia(doc.registros, diaNum, 1, diaNum(hoje))
+  };
+}
+// Tênis: km total = km inicial + soma dos treinos registrados com ele.
+function tenisResumo(doc) {
+  return (doc.tenis || []).map(t => {
+    const kmTreinos = somaKm(doc.registros, r => r.tenisId === t.id);
+    const kmTotal = arred2((+t.kmInicial || 0) + kmTreinos);
+    const meta = +t.metaTrocaKm || 600;
+    return { id: t.id, nome: t.nome, kmInicial: +t.kmInicial || 0, metaTrocaKm: meta,
+      aposentado: t.aposentado === true, criadoEm: t.criadoEm || null,
+      aposentadoEm: t.aposentadoEm || null, kmTreinos, kmTotal,
+      pct: Math.min(100, Math.round(kmTotal / meta * 100)),
+      status: t.aposentado ? 'aposentado' : kmTotal >= meta ? 'trocar'
+        : kmTotal >= meta * 0.8 ? 'atencao' : 'ok' };
+  });
+}
 function resumoTreinos(doc) {
   const hoje = hojeBR(), mes = hoje.slice(0, 7), seg = inicioSemana(hoje);
   return {
     semanaKm: somaKm(doc.registros, r => r.data >= seg && r.data <= hoje),
     mesKm: somaKm(doc.registros, r => r.data.slice(0, 7) === mes),
     totalKm: somaKm(doc.registros, () => true),
-    totalTreinos: doc.registros.length
+    totalTreinos: doc.registros.length,
+    streak: streakTreinos(doc)
   };
 }
 async function limiteEscrita(atletaId) {
@@ -442,7 +487,7 @@ async function limiteEscrita(atletaId) {
   janela.n += 1; await A.kv.putJson(chave, janela);
   return janela.n <= 60; // máx. 60 escritas/hora por atleta
 }
-function validarTreino(d) {
+function validarTreino(d, doc) {
   const data = A.texto(d.data, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || isNaN(Date.parse(data + 'T12:00:00Z')))
     return { erro: 'Data inválida.' };
@@ -460,9 +505,16 @@ function validarTreino(d) {
     return { erro: 'Pace fora do plausível (1:30 a 25:00 min/km). Confira distância e tempo.' };
   if (!TIPOS_TREINO.includes(d.tipo)) return { erro: 'Tipo de treino inválido.' };
   if (!SENSACOES.includes(d.sensacao)) return { erro: 'Sensação inválida.' };
+  let tenisId = null;
+  if (d.tenisId) {
+    const tenis = (doc && doc.tenis || []).find(t => t.id === String(d.tenisId));
+    if (!tenis) return { erro: 'Tênis não encontrado.' };
+    if (tenis.aposentado) return { erro: 'Esse tênis está aposentado. Reative ou escolha outro.' };
+    tenisId = tenis.id;
+  }
   return { treino: {
     id: crypto.randomUUID(), data, distanciaKm, tempoSeg,
-    tipo: d.tipo, sensacao: d.sensacao,
+    tipo: d.tipo, sensacao: d.sensacao, tenisId,
     observacao: A.texto(d.observacao, 200), criadoEm: new Date().toISOString()
   } };
 }
@@ -470,9 +522,10 @@ function validarTreino(d) {
 const treinos = A.comAtleta(async (req, res, db, atleta) => {
   if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Você só pode ver os próprios treinos.' });
   const doc = await docTreinos(atleta.id);
-  if (req.method === 'GET')
-    return res.json({ ok: true, registros: doc.registros.slice().sort((a, b) => b.data.localeCompare(a.data)),
-      metas: doc.metas, resumo: resumoTreinos(doc) });
+  const resposta = () => ({ ok: true,
+    registros: doc.registros.slice().sort((a, b) => b.data.localeCompare(a.data)),
+    metas: doc.metas, resumo: resumoTreinos(doc), tenis: tenisResumo(doc) });
+  if (req.method === 'GET') return res.json(resposta());
   if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
   const d = await A.corpo(req);
   if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Você só pode alterar os próprios treinos.' });
@@ -480,7 +533,7 @@ const treinos = A.comAtleta(async (req, res, db, atleta) => {
     return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
   if (d.acao === 'criar') {
     if (doc.registros.length >= 1000) return res.status(400).json({ erro: 'Limite de registros atingido.' });
-    const v = validarTreino(d);
+    const v = validarTreino(d, doc);
     if (v.erro) return res.status(400).json({ erro: v.erro });
     doc.registros.push(v.treino);
   } else if (d.acao === 'apagar') {
@@ -493,10 +546,27 @@ const treinos = A.comAtleta(async (req, res, db, atleta) => {
     if (!(semanalKm >= 0 && semanalKm <= 500) || !(mensalKm >= 0 && mensalKm <= 2000))
       return res.status(400).json({ erro: 'Meta fora do plausível.' });
     doc.metas = { semanalKm, mensalKm };
+  } else if (d.acao === 'tenis-criar') {
+    if (doc.tenis.length >= 50) return res.status(400).json({ erro: 'Limite de tênis cadastrados atingido.' });
+    const nome = A.texto(d.nome, 60);
+    if (nome.length < 2) return res.status(400).json({ erro: 'Informe o nome/modelo do tênis.' });
+    const kmInicial = Math.round((+d.kmInicial || 0) * 10) / 10;
+    if (!(kmInicial >= 0 && kmInicial <= 5000))
+      return res.status(400).json({ erro: 'Km inicial precisa estar entre 0 e 5000.' });
+    const metaTrocaKm = d.metaTrocaKm === undefined || d.metaTrocaKm === '' || d.metaTrocaKm === null
+      ? 600 : Math.round(+d.metaTrocaKm);
+    if (!(metaTrocaKm >= 100 && metaTrocaKm <= 2000))
+      return res.status(400).json({ erro: 'Meta de troca precisa estar entre 100 e 2000 km.' });
+    doc.tenis.push({ id: crypto.randomUUID(), nome, kmInicial, metaTrocaKm,
+      aposentado: false, criadoEm: new Date().toISOString(), aposentadoEm: null });
+  } else if (d.acao === 'tenis-aposentar' || d.acao === 'tenis-reativar') {
+    const tenis = doc.tenis.find(t => t.id === String(d.id || ''));
+    if (!tenis) return res.status(404).json({ erro: 'Tênis não encontrado.' });
+    tenis.aposentado = d.acao === 'tenis-aposentar';
+    tenis.aposentadoEm = tenis.aposentado ? new Date().toISOString() : null;
   } else return res.status(400).json({ erro: 'Ação inválida.' });
   await salvarDocTreinos(atleta.id, doc);
-  return res.json({ ok: true, registros: doc.registros.slice().sort((a, b) => b.data.localeCompare(a.data)),
-    metas: doc.metas, resumo: resumoTreinos(doc) });
+  return res.json(resposta());
 });
 
 async function desafioAtual() { return A.kv.getJson('desafio/atual'); }

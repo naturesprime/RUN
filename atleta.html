@@ -372,6 +372,17 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <h2>📓 Meus Treinos</h2>
      <p class="sub">Registre seus treinos e acompanhe suas metas. Só você vê os seus registros.</p>
      <div id="treinosResumo" class="sub">Carregando…</div>
+     <div id="streakBox"></div>
+     <h3 style="margin:22px 0 10px">👟 Meus tênis</h3>
+     <p class="sub">Cadastre seu tênis e escolha ele ao registrar o treino: os km somam sozinhos e a gente avisa quando estiver na hora de trocar (padrão: 600 km).</p>
+     <div id="listaTenis" class="sub">Carregando…</div>
+     <div class="grid">
+      <label>Nome / modelo<input id="tenisNome" type="text" maxlength="60" placeholder="Ex.: Corre 4 azul"></label>
+      <label class="grande">Km já rodados<input id="tenisKmInicial" type="number" inputmode="decimal" min="0" step="1" value="0"></label>
+      <label class="grande">Trocar com (km)<input id="tenisMeta" type="number" inputmode="numeric" min="100" max="2000" step="50" value="600"></label>
+     </div>
+     <p class="erro" id="tenisErro"></p><p class="ok" id="tenisOk"></p>
+     <p><button class="btn ghost sm" type="button" id="btnAdicionarTenis">➕ Adicionar tênis</button></p>
      <h3 style="margin:22px 0 10px">🎯 Minhas metas</h3>
      <div class="grid">
       <label class="grande">Meta semanal (km)<input id="metaSemanal" type="number" inputmode="decimal" min="0" step="1" placeholder="Ex.: 30"></label>
@@ -401,6 +412,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
        <option value="facil">😌 Fácil</option>
        <option value="moderado" selected>😐 Moderado</option>
        <option value="forte">🥵 Forte</option></select></label>
+      <label>Tênis (opcional)<select id="trTenis"><option value="">Sem tênis / não contar</option></select></label>
       <label>Observação (opcional)<input id="trObs" type="text" maxlength="200" placeholder="Ex.: treino no parque com a equipe"></label>
      </div>
      <p class="erro" id="trErro"></p><p class="ok" id="trOk"></p>
@@ -1209,6 +1221,43 @@ function barraMeta(rotulo,feito,meta){
   +'<div class="check-barra"><i style="width:'+pct+'%"></i></div></div>';
 }
 let treinosDados=null;
+function renderizarStreakETenis(j){
+ const s=j.resumo&&j.resumo.streak;
+ if(s){
+  const sem=s.semanas,dia=s.dias;
+  let msg;
+  if(!sem.recorde)msg="Registre seu primeiro treino para começar sua sequência! 🌱";
+  else if(sem.atual>=2)msg="Você está há "+sem.atual+" semanas seguidas treinando. Continue assim! 💪";
+  else if(sem.atual===1&&sem.viva)msg="Sua sequência está viva: treine esta semana para manter o fogo aceso! 🔥";
+  else if(sem.atual===1)msg="Sequência começando! Treine na próxima semana para embalar. 🌱";
+  else msg="Sequência pausada, sem problema: todo recomeço conta. Registre um treino e acenda de novo! 🌱";
+  $("#streakBox").innerHTML='<div class="check-progresso"><div class="valor">🔥 '
+   +(sem.atual||0)+' <small style="font-size:17px;color:var(--mut)">semana(s) seguidas</small></div>'
+   +'<div style="font-weight:800;color:var(--grnd)">Sequência de treinos</div>'
+   +'<p class="sub" style="margin:6px 0 0">'+msg+'<br>Recorde: '+sem.recorde+' semana(s) · Dias seguidos: '
+   +dia.atual+' (recorde: '+dia.recorde+')</p></div>';
+ }
+ const tenis=j.tenis||[];
+ const sel=$("#trTenis");const escolhido=sel.value;
+ sel.innerHTML='<option value="">Sem tênis / não contar</option>'+tenis.filter(t=>!t.aposentado)
+  .map(t=>'<option value="'+esc(t.id)+'">👟 '+esc(t.nome)+' ('+fmtKmTr(t.kmTotal)+')</option>').join("");
+ if([...sel.options].some(o=>o.value===escolhido))sel.value=escolhido;
+ $("#listaTenis").innerHTML=tenis.length?tenis.map(t=>{
+  const aviso=t.status==="trocar"?'⚠️ Hora de trocar: passou da meta de '+fmtKmTr(t.metaTrocaKm)+'.'
+   :t.status==="atencao"?'⚠️ Quase lá: faltam '+fmtKmTr(Math.max(0,t.metaTrocaKm-t.kmTotal))+' para a meta de troca.'
+   :t.status==="aposentado"?'Aposentado — histórico mantido.':'Faltam '+fmtKmTr(Math.max(0,t.metaTrocaKm-t.kmTotal))+' para a meta de troca.';
+  return '<div class="item"><div class="evo-item"><div class="info"><h3>👟 '+esc(t.nome)
+   +(t.aposentado?' <small>(aposentado)</small>':"")+'</h3>'
+   +'<div class="meta">'+fmtKmTr(t.kmTotal)+' de '+fmtKmTr(t.metaTrocaKm)+' ('+t.pct+'%)'
+   +(t.kmInicial?' · '+fmtKmTr(t.kmInicial)+' iniciais + '+fmtKmTr(t.kmTreinos)+' em treinos':"")
+   +'<br>'+aviso+'</div>'
+   +'<div class="check-barra" style="margin-top:8px"><i style="width:'+t.pct+'%"></i></div></div>'
+   +(t.aposentado
+     ?'<button class="btn ghost sm" type="button" data-reativar-tenis="'+esc(t.id)+'">Reativar</button>'
+     :'<button class="btn ghost sm" type="button" data-aposentar-tenis="'+esc(t.id)+'">Aposentar</button>')
+   +'</div></div>'}).join("")
+  :"Nenhum tênis cadastrado ainda. Adicione o seu abaixo! 👟";
+}
 function renderizarTreinos(){
  const j=treinosDados;if(!j)return;
  const r=j.resumo;
@@ -1223,6 +1272,7 @@ function renderizarTreinos(){
   gerarCertificado({titulo:"Resumo do Mês",conquista:fmtKmTr(r.mesKm)+" corridos neste mês",
    detalhes:[r.totalTreinos+" treino(s) registrado(s) no total","Total geral: "+fmtKmTr(r.totalKm)],
    data:hoje.toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}),arquivo:"certificado-resumo-do-mes"});}
+ renderizarStreakETenis(j);
  $("#metaSemanal").value=j.metas.semanalKm||"";
  $("#metaMensal").value=j.metas.mensalKm||"";
  $("#metasProgresso").innerHTML=barraMeta("Meta da semana",r.semanaKm,j.metas.semanalKm)
@@ -1232,6 +1282,7 @@ function renderizarTreinos(){
   '<div class="item"><div class="evo-item"><div class="info"><h3>'+dataBR(t.data)+" · "+fmtKmTr(t.distanciaKm)+'</h3>'
   +'<div class="meta">'+esc(TIPO_TREINO[t.tipo]||t.tipo)+" · "+fmtTempoTreino(t.tempoSeg)+" · "+fmtPaceTreino(t.tempoSeg,t.distanciaKm)
   +" · "+esc(SENSACAO_TREINO[t.sensacao]||t.sensacao)
+  +(()=>{const tn=(j.tenis||[]).find(x=>x.id===t.tenisId);return tn?"<br>👟 "+esc(tn.nome):""})()
   +(t.observacao?"<br>"+esc(t.observacao):"")+'</div></div>'
   +(t.tipo==="prova"?'<button class="btn ghost sm" type="button" data-cert-treino="'+esc(t.id)+'">🎓 Certificado</button>':"")
   +'<button class="btn ghost sm" type="button" data-apagar-treino="'+esc(t.id)+'">Apagar</button></div></div>').join("")
@@ -1248,11 +1299,32 @@ $("#btnRegistrarTreino").onclick=async()=>{
  try{
   treinosDados=await api("/api/atleta/treinos",{method:"POST",body:JSON.stringify({
    acao:"criar",data:$("#trData").value,distanciaKm:+$("#trDist").value,tempoSeg,
-   tipo:$("#trTipo").value,sensacao:$("#trSensacao").value,observacao:$("#trObs").value})});
+   tipo:$("#trTipo").value,sensacao:$("#trSensacao").value,tenisId:$("#trTenis").value||null,
+   observacao:$("#trObs").value})});
   $("#trObs").value="";$("#trOk").textContent="Treino registrado ✅";
   renderizarTreinos();
  }catch(e){$("#trErro").textContent=e.message}
 };
+$("#btnAdicionarTenis").onclick=async()=>{
+ $("#tenisErro").textContent="";$("#tenisOk").textContent="";
+ try{
+  treinosDados=await api("/api/atleta/treinos",{method:"POST",body:JSON.stringify({
+   acao:"tenis-criar",nome:$("#tenisNome").value,kmInicial:+$("#tenisKmInicial").value||0,
+   metaTrocaKm:+$("#tenisMeta").value||600})});
+  $("#tenisNome").value="";$("#tenisKmInicial").value="0";$("#tenisMeta").value="600";
+  $("#tenisOk").textContent="Tênis adicionado 👟";renderizarTreinos();
+ }catch(e){$("#tenisErro").textContent=e.message}
+};
+$("#listaTenis").addEventListener("click",async e=>{
+ const apos=e.target.closest("[data-aposentar-tenis]");
+ const reat=e.target.closest("[data-reativar-tenis]");
+ if(!apos&&!reat)return;
+ if(apos&&!confirm("Aposentar este tênis? O histórico de km fica mantido."))return;
+ try{treinosDados=await api("/api/atleta/treinos",{method:"POST",body:JSON.stringify({
+  acao:apos?"tenis-aposentar":"tenis-reativar",id:(apos||reat).dataset.aposentarTenis||(apos||reat).dataset.reativarTenis})});
+  renderizarTreinos()}
+ catch(err){alert(err.message)}
+});
 $("#btnSalvarMetas").onclick=async()=>{
  $("#trErro").textContent="";$("#trOk").textContent="";
  try{
