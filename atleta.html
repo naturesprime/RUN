@@ -169,6 +169,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="desafio">🏆 Desafio do Mês</button>
     <button data-tela="treinoes">👥 Treinão da Equipe</button>
     <button data-tela="percursos">🗺️ Percursos da Equipe</button>
+    <button data-tela="mural">👏 Mural da Equipe</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -451,6 +452,13 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
        <option value="acima21">Acima de 21 km</option></select></label>
      </div>
      <div id="percursosConteudo" class="sub" style="margin-top:16px">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-mural">
+     <h2>👏 Mural da Equipe</h2>
+     <p class="sub">Treinos e conquistas que os atletas <strong>escolheram compartilhar</strong>. Dê 👏 kudos para incentivar a equipe! Só atletas logados veem o mural, e ele mostra apenas nome, treino/conquista e data.</p>
+     <div class="aviso">🔒 <strong>Seus treinos são privados por padrão.</strong> Para aparecer aqui, use <strong>👏 Compartilhar no mural</strong> em um treino em <strong>📓 Meus Treinos</strong> ou na conquista do <strong>🏆 Desafio do Mês</strong>. Você pode tirar do mural quando quiser.</div>
+     <div id="muralConteudo" class="sub" style="margin-top:16px">Carregando…</div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -1306,6 +1314,9 @@ function renderizarTreinos(){
   +(()=>{const tn=(j.tenis||[]).find(x=>x.id===t.tenisId);return tn?"<br>👟 "+esc(tn.nome):""})()
   +(t.observacao?"<br>"+esc(t.observacao):"")+'</div></div>'
   +(t.tipo==="prova"?'<button class="btn ghost sm" type="button" data-cert-treino="'+esc(t.id)+'">🎓 Certificado</button>':"")
+  +((j.muralTreinoIds||[]).includes(t.id)
+    ?'<button class="btn ghost sm" type="button" data-despublicar-treino="'+esc(t.id)+'">👏 No mural ✓ tirar</button>'
+    :'<button class="btn ghost sm" type="button" data-publicar-treino="'+esc(t.id)+'">👏 Compartilhar no mural</button>')
   +'<button class="btn ghost sm" type="button" data-apagar-treino="'+esc(t.id)+'">Apagar</button></div></div>').join("")
   :"Nenhum treino registrado ainda. Registre o primeiro acima! 🏃";
 }
@@ -1355,6 +1366,20 @@ $("#btnSalvarMetas").onclick=async()=>{
  }catch(e){$("#trErro").textContent=e.message}
 };
 $("#listaTreinos").addEventListener("click",async e=>{
+ const pub=e.target.closest("[data-publicar-treino]");
+ if(pub){
+  if(!confirm("Compartilhar este treino no Mural da Equipe? Outros atletas logados verão seu nome, tipo, distância, tempo e data (sem observação nem localização)."))return;
+  try{await api("/api/atleta/mural",{method:"POST",body:JSON.stringify({acao:"publicar-treino",treinoId:pub.dataset.publicarTreino})});
+   await carregarTreinos();$("#trOk").textContent="Treino compartilhado no mural 👏"}
+  catch(err){alert(err.message)}
+  return}
+ const desp=e.target.closest("[data-despublicar-treino]");
+ if(desp){
+  if(!confirm("Tirar este treino do Mural da Equipe? Os kudos dele somem junto."))return;
+  try{await api("/api/atleta/mural",{method:"POST",body:JSON.stringify({acao:"despublicar-treino",treinoId:desp.dataset.despublicarTreino})});
+   await carregarTreinos();$("#trOk").textContent="Treino retirado do mural."}
+  catch(err){alert(err.message)}
+  return}
  const bc=e.target.closest("[data-cert-treino]");
  if(bc){const t=(treinosDados&&treinosDados.registros||[]).find(x=>x.id===bc.dataset.certTreino);
   if(t)gerarCertificado({titulo:"Participação em Prova",conquista:"Completou "+fmtKmTr(t.distanciaKm),
@@ -1382,7 +1407,11 @@ async function carregarDesafio(){
  if(j.completo&&j.participo)
   html+='<div class="medalha"><div class="icone">🏅</div><h3 style="margin:8px 0 4px">Desafio concluído!</h3>'
    +'<div class="meta">Você completou '+fmtKmTr(j.meuKm)+" de "+fmtKmTr(d.metaKm)+'. Parabéns, campeão(ã)! 🎉</div>'
-   +'<p style="margin:14px 0 0"><button class="btn" type="button" id="btnCertDesafio">🎓 Gerar meu certificado</button></p></div>';
+   +'<p style="margin:14px 0 0;display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button class="btn" type="button" id="btnCertDesafio">🎓 Gerar meu certificado</button>'
+   +(j.muralPublicado
+     ?'<button class="btn ghost" type="button" id="btnMuralDesafioVer">👏 No mural ✓ ver</button>'
+     :'<button class="btn ghost" type="button" id="btnMuralDesafio">👏 Compartilhar no mural</button>')
+   +'</p></div>';
  if(j.participo){
   html+='<div class="check-progresso"><div class="valor">'+fmtKmTr(j.meuKm)
    +' <small style="font-size:17px;color:var(--mut)">de '+fmtKmTr(d.metaKm)+'</small></div>'
@@ -1421,6 +1450,14 @@ async function carregarDesafio(){
   conquista:d.nome,detalhes:[fmtKmTr(j.meuKm)+" corridos · meta de "+fmtKmTr(d.metaKm),
   MESES_DESAFIO[+mes-1]+" de "+ano],data:new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}),
   arquivo:"certificado-desafio-do-mes"});
+ const btnMuralD=$("#btnMuralDesafio");
+ if(btnMuralD)btnMuralD.onclick=async()=>{
+  if(!confirm("Compartilhar sua conquista no Mural da Equipe? Outros atletas logados verão seu nome, o desafio e seus km."))return;
+  try{await api("/api/atleta/mural",{method:"POST",body:JSON.stringify({acao:"publicar-desafio"})});
+   await carregarDesafio();}
+  catch(e){$("#desafioErro").textContent=e.message}};
+ const btnMuralVer=$("#btnMuralDesafioVer");
+ if(btnMuralVer)btnMuralVer.onclick=()=>mostrarTela("mural");
  const entrar=$("#btnDesafioEntrar");if(entrar)entrar.onclick=()=>enviar(true);
  const salvar=$("#btnDesafioSalvar");if(salvar)salvar.onclick=()=>enviar(true);
  const sairBtn=$("#btnDesafioSair");if(sairBtn)sairBtn.onclick=()=>{if(confirm("Sair do desafio? Seu progresso deixa de contar no ranking."))enviar(false)};
@@ -1535,6 +1572,50 @@ async function carregarPercursos(){
  renderizarPercursos();
 }
 ["#percCidade","#percTipo","#percDistancia"].forEach(s=>$(s).addEventListener("change",renderizarPercursos));
+
+
+// ===== Kudos da Equipe (mural opt-in, sem comentários) =====
+function detalheMural(i){
+ const d=i.detalhes||{};
+ if(i.tipo==="desafio"){
+  const [ano,mes]=String(d.mes||"").split("-");
+  return fmtKmTr(d.meuKm)+" corridos · meta de "+fmtKmTr(d.metaKm)
+   +(mes?" · "+MESES_DESAFIO[+mes-1]+" de "+ano:"");
+ }
+ return fmtKmTr(d.distanciaKm)+" · "+fmtTempoTreino(d.tempoSeg)+" · "+fmtPaceTreino(d.tempoSeg,d.distanciaKm);
+}
+function renderizarMural(itens){
+ const box=$("#muralConteudo");
+ if(!itens.length){
+  box.innerHTML='<div class="aviso">O mural está vazio por enquanto. Compartilhe um treino em <strong>📓 Meus Treinos</strong> e seja o primeiro a receber kudos! 👏</div>';
+  return;
+ }
+ box.innerHTML=itens.map(i=>
+  '<div class="item"><h3>'+(i.tipo==="desafio"?"🏅 ":"🏃 ")+esc(i.nome)+(i.eu?" (você)":"")+'</h3>'
+  +'<div class="meta"><strong>'+esc(i.titulo)+'</strong> · '+esc(detalheMural(i))
+  +'<br>📅 '+esc(dataBR(i.data))+'</div>'
+  +'<p style="margin:12px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
+  +(i.eu
+    ?'<span class="badge ok">👏 '+i.kudosTotal+' kudos</span>'
+     +'<button class="btn ghost sm" type="button" data-mural-despublicar="'+esc(i.id)+'">Tirar do mural</button>'
+    :'<button class="btn '+(i.meuKudos?"ghost ":"")+'sm" type="button" data-mural-kudos="'+esc(i.id)+'">'
+     +(i.meuKudos?"👏 Você deu kudos ✓":"👏 Dar kudos")+' · '+i.kudosTotal+'</button>')
+  +(i.kudosNomes.length?'<span class="sub" style="font-size:13px">👏 '+i.kudosNomes.map(esc).join(", ")+'</span>':"")
+  +'</p></div>').join("")+'<p class="erro" id="muralErro"></p>';
+ const agir=async(acao,itemId)=>{
+  try{const j=await api("/api/atleta/mural",{method:"POST",body:JSON.stringify({acao,itemId})});
+   renderizarMural(j.itens||[]);}
+  catch(e){const el=$("#muralErro");if(el)el.textContent=e.message;else alert(e.message)}
+ };
+ box.querySelectorAll("[data-mural-kudos]").forEach(b=>b.onclick=()=>agir("kudos",b.dataset.muralKudos));
+ box.querySelectorAll("[data-mural-despublicar]").forEach(b=>b.onclick=()=>{
+  if(confirm("Tirar este item do Mural da Equipe? Os kudos dele somem junto."))
+   agir("despublicar",b.dataset.muralDespublicar)});
+}
+async function carregarMural(){
+ const j=await api("/api/atleta/mural");
+ renderizarMural(j.itens||[]);
+}
 
 // ===== Certificado Digital (imagem gerada no navegador, sem backend) =====
 // CERTIFICADO-INICIO
@@ -1657,9 +1738,10 @@ function mostrarTela(tela){
  if(tela==="evolucao")carregarInscricoesEvolucao();
  if(tela==="treinos")carregarTreinos().catch(e=>{$("#treinosResumo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela==="mural")carregarMural().catch(e=>{$("#muralConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="percursos")carregarPercursos().catch(e=>{$("#percursosConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="treinoes")carregarTreinoes().catch(e=>{$("#treinoesConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{

@@ -360,6 +360,7 @@ const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
     perfil: A.perfilPublico(atleta),
     consentimento: atleta.consentimento || null,
     treinos: await docTreinos(atleta.id),
+    mural: await muralDoAtleta(atleta.id),
     inscricoes: inscricoes.map(i => A.inscricaoResumo(db, i)),
     pagamentos: (db.pagamentos || []).filter(p => ids.has(p.inscricaoId))
       .map(p => ({ evento: A.inscricaoResumo(db, inscricoes.find(i => i.id === p.inscricaoId)).evento,
@@ -387,6 +388,7 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   if (atleta.cardToken) await A.kv.delChave(A.chaveCartao(atleta.cardToken));
   await A.kv.delChave('atleta-email/' + A.hashToken(atleta.email).slice(0, 40));
   await A.kv.delChave('atleta-cpf/' + A.hashToken(atleta.cpf).slice(0, 40));
+  await limparMuralDoAtleta(atleta.id);
   await A.kv.delChave('treinos/' + atleta.id);
   await A.kv.delChave('atleta/' + atleta.id);
   db.auditoria = db.auditoria || [];
@@ -522,7 +524,9 @@ function validarTreino(d, doc) {
 const treinos = A.comAtleta(async (req, res, db, atleta) => {
   if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Você só pode ver os próprios treinos.' });
   const doc = await docTreinos(atleta.id);
+  const muralDoc = await docMural();
   const resposta = () => ({ ok: true,
+    muralTreinoIds: muralDoc.itens.filter(i => i.atletaId === atleta.id && i.tipo === 'treino').map(i => i.refId),
     registros: doc.registros.slice().sort((a, b) => b.data.localeCompare(a.data)),
     metas: doc.metas, resumo: resumoTreinos(doc), tenis: tenisResumo(doc) });
   if (req.method === 'GET') return res.json(resposta());
@@ -540,6 +544,7 @@ const treinos = A.comAtleta(async (req, res, db, atleta) => {
     const antes = doc.registros.length;
     doc.registros = doc.registros.filter(r => r.id !== String(d.id || ''));
     if (doc.registros.length === antes) return res.status(404).json({ erro: 'Treino não encontrado.' });
+    await removerMuralPorRef(atleta.id, 'treino', String(d.id || ''));
   } else if (d.acao === 'metas') {
     const semanalKm = Math.round((+d.semanalKm) * 10) / 10;
     const mensalKm = Math.round((+d.mensalKm) * 10) / 10;
@@ -594,7 +599,9 @@ async function montarDesafio(atleta) {
     }
     ranking.sort((a, b) => b.km - a.km);
   }
+  const muralDoc = await docMural();
   return {
+    muralPublicado: muralDoc.itens.some(i => i.atletaId === atleta.id && i.tipo === 'desafio' && i.refId === desafio.id),
     desafio: { id: desafio.id, nome: desafio.nome, mes: desafio.mes,
       metaKm: desafio.metaKm, descricao: desafio.descricao || '' },
     participo, aparecer, meuKm,
@@ -617,6 +624,7 @@ const desafio = A.comAtleta(async (req, res, db, atleta) => {
     aparecer: d.participa === true && d.aparecer === true,
     atualizadoEm: new Date().toISOString() };
   await salvarDocTreinos(atleta.id, doc);
+  if (!doc.desafio.participa) await removerMuralPorRef(atleta.id, 'desafio', atual.id);
   return res.json({ ok: true, ...(await montarDesafio(atleta)) });
 });
 
@@ -910,10 +918,147 @@ const percursos_adm = async (req, res) => {
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
+// ---- Kudos da Equipe (mural opt-in, sem comentários) ----
+// Documento único no KV (mural/equipe). Padrão privado: só entra no mural
+// o item que o atleta compartilhar explicitamente. Mostra só nome +
+// treino/conquista + data (sem contato, CPF, observação ou localização).
+// Kudos: um por atleta por item, pode retirar. Sem comentários livres.
+async function docMural() {
+  const d = await A.kv.getJson('mural/equipe');
+  return { itens: d && Array.isArray(d.itens) ? d.itens : [] };
+}
+async function salvarDocMural(doc) { await A.kv.putJson('mural/equipe', doc); }
+async function removerMuralPorRef(atletaId, tipo, refId) {
+  const doc = await docMural();
+  const antes = doc.itens.length;
+  doc.itens = doc.itens.filter(i => !(i.atletaId === atletaId && i.tipo === tipo && i.refId === refId));
+  if (doc.itens.length !== antes) await salvarDocMural(doc);
+}
+async function limparMuralDoAtleta(atletaId) {
+  const doc = await docMural();
+  let mudou = false;
+  doc.itens = doc.itens.filter(i => { if (i.atletaId === atletaId) { mudou = true; return false; } return true; });
+  for (const i of doc.itens) {
+    const antes = (i.kudos || []).length;
+    i.kudos = (i.kudos || []).filter(k => k.atletaId !== atletaId);
+    if (i.kudos.length !== antes) mudou = true;
+  }
+  if (mudou) await salvarDocMural(doc);
+}
+async function muralDoAtleta(atletaId) {
+  const doc = await docMural();
+  return {
+    publicados: doc.itens.filter(i => i.atletaId === atletaId)
+      .map(i => ({ tipo: i.tipo, titulo: i.titulo, detalhes: i.detalhes, data: i.data,
+        publicadoEm: i.publicadoEm, kudos: (i.kudos || []).length })),
+    kudosDados: doc.itens.filter(i => (i.kudos || []).some(k => k.atletaId === atletaId)).length
+  };
+}
+function itemMuralPublico(i, atletaId) {
+  const kudos = i.kudos || [];
+  return {
+    id: i.id, nome: i.nome, tipo: i.tipo, titulo: i.titulo,
+    detalhes: i.detalhes, data: i.data, publicadoEm: i.publicadoEm,
+    eu: i.atletaId === atletaId,
+    kudosTotal: kudos.length,
+    kudosNomes: kudos.map(k => k.nome),
+    meuKudos: kudos.some(k => k.atletaId === atletaId)
+  };
+}
+const listarMural = (doc, atletaId) => doc.itens.slice()
+  .sort((a, b) => String(b.publicadoEm).localeCompare(String(a.publicadoEm)))
+  .slice(0, 100).map(i => itemMuralPublico(i, atletaId));
+
+const mural = A.comAtleta(async (req, res, db, atleta) => {
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  const doc = await docMural();
+  if (req.method === 'GET') return res.json({ ok: true, itens: listarMural(doc, atleta.id) });
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  if (!(await limiteEscrita(atleta.id)))
+    return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
+  const nome = atleta.apelido || atleta.nome;
+  if (d.acao === 'publicar-treino') {
+    const treinosDoc = await docTreinos(atleta.id);
+    const t = treinosDoc.registros.find(r => r.id === String(d.treinoId || ''));
+    if (!t) return res.status(404).json({ erro: 'Treino não encontrado.' });
+    if (doc.itens.some(i => i.atletaId === atleta.id && i.tipo === 'treino' && i.refId === t.id))
+      return res.json({ ok: true, jaPublicado: true, itens: listarMural(doc, atleta.id) });
+    const rotulos = { leve: 'Treino leve', intervalado: 'Intervalado', ritmo: 'Treino de ritmo',
+      longao: 'Longão', prova: 'Prova' };
+    doc.itens.push({ id: crypto.randomUUID(), atletaId: atleta.id, nome, tipo: 'treino',
+      refId: t.id, titulo: rotulos[t.tipo] || 'Treino',
+      detalhes: { distanciaKm: t.distanciaKm, tempoSeg: t.tempoSeg, tipoTreino: t.tipo },
+      data: t.data, publicadoEm: new Date().toISOString(), kudos: [] });
+  } else if (d.acao === 'publicar-desafio') {
+    const info = await montarDesafio(atleta);
+    if (!info.desafio) return res.status(400).json({ erro: 'Nenhum desafio ativo no momento.' });
+    if (!info.participo) return res.status(400).json({ erro: 'Entre no desafio antes de compartilhar.' });
+    if (!info.completo) return res.status(400).json({ erro: 'Complete o desafio para compartilhar a conquista. 🏅' });
+    if (doc.itens.some(i => i.atletaId === atleta.id && i.tipo === 'desafio' && i.refId === info.desafio.id))
+      return res.json({ ok: true, jaPublicado: true, itens: listarMural(doc, atleta.id) });
+    doc.itens.push({ id: crypto.randomUUID(), atletaId: atleta.id, nome, tipo: 'desafio',
+      refId: info.desafio.id, titulo: '🏅 ' + info.desafio.nome,
+      detalhes: { meuKm: info.meuKm, metaKm: info.desafio.metaKm, mes: info.desafio.mes },
+      data: hojeBR(), publicadoEm: new Date().toISOString(), kudos: [] });
+  } else if (d.acao === 'despublicar-treino') {
+    const antes = doc.itens.length;
+    doc.itens = doc.itens.filter(i => !(i.atletaId === atleta.id && i.tipo === 'treino' && i.refId === String(d.treinoId || '')));
+    if (doc.itens.length === antes) return res.status(404).json({ erro: 'Este treino não está no mural.' });
+  } else if (d.acao === 'despublicar') {
+    const item = doc.itens.find(i => i.id === String(d.itemId || ''));
+    if (!item) return res.status(404).json({ erro: 'Item não encontrado no mural.' });
+    if (item.atletaId !== atleta.id)
+      return res.status(403).json({ erro: 'Você só pode tirar do mural os seus itens.' });
+    doc.itens = doc.itens.filter(i => i.id !== item.id);
+  } else if (d.acao === 'kudos') {
+    const item = doc.itens.find(i => i.id === String(d.itemId || ''));
+    if (!item) return res.status(404).json({ erro: 'Item não encontrado no mural.' });
+    if (item.atletaId === atleta.id)
+      return res.status(400).json({ erro: 'Você não precisa dar kudos no seu próprio item. 👏' });
+    item.kudos = item.kudos || [];
+    const meu = item.kudos.findIndex(k => k.atletaId === atleta.id);
+    if (meu >= 0) item.kudos.splice(meu, 1);
+    else {
+      if (item.kudos.length >= 1000) return res.status(400).json({ erro: 'Limite de kudos atingido.' });
+      item.kudos.push({ atletaId: atleta.id, nome, em: new Date().toISOString() });
+    }
+  } else return res.status(400).json({ erro: 'Ação inválida.' });
+  if (doc.itens.length > 500)
+    doc.itens = doc.itens.slice().sort((a, b) =>
+      String(b.publicadoEm).localeCompare(String(a.publicadoEm))).slice(0, 500);
+  await salvarDocMural(doc);
+  return res.json({ ok: true, itens: listarMural(doc, atleta.id) });
+});
+
+// ADM: ver o mural e remover item (moderação simples).
+const mural_adm = async (req, res) => {
+  try {
+    if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    const doc = await docMural();
+    if (req.method === 'GET') {
+      const itens = doc.itens.slice()
+        .sort((a, b) => String(b.publicadoEm).localeCompare(String(a.publicadoEm)))
+        .map(i => ({ ...itemMuralPublico(i, null), atletaId: i.atletaId }));
+      return res.json({ ok: true, itens });
+    }
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    if (d.acao !== 'remover') return res.status(400).json({ erro: 'Ação inválida.' });
+    const antes = doc.itens.length;
+    doc.itens = doc.itens.filter(i => i.id !== String(d.itemId || ''));
+    if (doc.itens.length === antes) return res.status(404).json({ erro: 'Item não encontrado no mural.' });
+    await salvarDocMural(doc);
+    return res.json({ ok: true, removido: String(d.itemId || '') });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
 module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
   'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
   'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
   'exportar-dados': exportar_dados, 'excluir-conta': excluir_conta,
   'treinos': treinos, 'desafio': desafio, 'desafio-adm': desafio_adm,
   'treinoes': treinoes, 'treinoes-adm': treinoes_adm,
-  'percursos': percursos, 'percursos-adm': percursos_adm };
+  'percursos': percursos, 'percursos-adm': percursos_adm,
+  'mural': mural, 'mural-adm': mural_adm };
