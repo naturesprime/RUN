@@ -8,6 +8,7 @@ const C = require('./_checkin');
 const ST = require('./_strava');
 const RES = require('./_resultados');
 const RANK = require('./_ranking');
+const PUSH = require('./_push');
 // Garante código de check-in das inscrições confirmadas do atleta e
 // anexa o QR (SVG) ao resumo. Salva só se gerou algum código novo.
 async function comCheckin(db, lista) {
@@ -368,6 +369,7 @@ const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
     consentimento: atleta.consentimento || null,
     treinos: await docTreinos(atleta.id),
     strava: ST.statusPublico(await ST.docStrava(atleta.id)),
+    notificacoes: PUSH.statusPublico(await PUSH.docPush(atleta.id)),
     mural: await muralDoAtleta(atleta.id),
     pedidosLoja: (await LOJA.docLoja()).pedidos.filter(p => p.atletaId === atleta.id)
       .map(p => LOJA.pedidoPublico(p)),
@@ -412,6 +414,7 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   }
   if (lojaMudou) await LOJA.salvarDocLoja(docLoja);
   await ST.apagarDocStrava(atleta.id);
+  await PUSH.apagarDocPush(atleta.id);
   await A.kv.delChave('treinos/' + atleta.id);
   await A.kv.delChave('atleta/' + atleta.id);
   db.auditoria = db.auditoria || [];
@@ -1491,6 +1494,71 @@ const loja_adm = async (req, res) => {
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
+// ---- Notificações Web Push (PWA) ----
+// Opt-in claro do atleta; inscrição isolada por atleta. Sem chaves VAPID
+// na Vercel, responde "aguardando ativação" e NADA é enviado/simulado.
+const notificacoes = A.comAtleta(async (req, res, db, atleta) => {
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Você só pode gerenciar as próprias notificações.' });
+  const doc = await PUSH.docPush(atleta.id);
+  if (req.method === 'GET') return res.json({ ok: true, notificacoes: PUSH.statusPublico(doc) });
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Você só pode gerenciar as próprias notificações.' });
+  if (!(await limiteEscrita(atleta.id)))
+    return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
+  if (d.acao === 'assinar') {
+    if (!PUSH.configurado())
+      return res.status(400).json({ erro: 'Notificações aguardando ativação pela equipe.' });
+    if (d.consentimento !== true)
+      return res.status(400).json({ erro: 'É preciso aceitar receber avisos da equipe.' });
+    const v = PUSH.validarInscricao(d);
+    if (v.erro) return res.status(400).json({ erro: v.erro });
+    const atual = doc && Array.isArray(doc.inscricoes) ? doc : { inscricoes: [] };
+    const semEste = atual.inscricoes.filter(i => i.endpoint !== v.inscricao.endpoint);
+    const inscricoes = [...semEste, v.inscricao].slice(-PUSH.MAX_INSCRICOES);
+    const novo = { inscricoes,
+      consentimentoEm: atual.consentimentoEm || new Date().toISOString() };
+    await PUSH.salvarDocPush(atleta.id, novo);
+    return res.json({ ok: true, notificacoes: PUSH.statusPublico(novo) });
+  }
+  if (d.acao === 'desassinar') {
+    const endpoint = String(d.endpoint || '');
+    const atual = doc && Array.isArray(doc.inscricoes) ? doc.inscricoes : [];
+    const restantes = endpoint ? atual.filter(i => i.endpoint !== endpoint) : [];
+    if (restantes.length) await PUSH.salvarDocPush(atleta.id,
+      { inscricoes: restantes, consentimentoEm: doc.consentimentoEm || null });
+    else await PUSH.apagarDocPush(atleta.id);
+    return res.json({ ok: true,
+      notificacoes: PUSH.statusPublico(restantes.length ? { inscricoes: restantes } : null) });
+  }
+  return res.status(400).json({ erro: 'Ação inválida.' });
+});
+
+// ADM: quantos aceitaram + enviar aviso (manual ou modelo) com confirmação
+// explícita. Sem VAPID configurado, recusa sem simular envio.
+const notificacoes_adm = async (req, res) => {
+  try {
+    if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    if (req.method === 'GET') return res.json({ ok: true,
+      configurado: PUSH.configurado(), modelos: PUSH.MODELOS,
+      inscritos: await PUSH.totalInscritos() });
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    const montado = d.modelo ? PUSH.payloadModelo(d.modelo, d.dados || {})
+      : PUSH.montarPayload(d);
+    if (montado.erro) return res.status(400).json({ erro: montado.erro });
+    if (d.confirmado !== true)
+      return res.json({ ok: true, previa: montado.payload,
+        inscritos: await PUSH.totalInscritos(), configurado: PUSH.configurado() });
+    if (!PUSH.configurado())
+      return res.status(400).json({ erro: 'Notificações aguardando ativação: configure as chaves VAPID na Vercel. Nada foi enviado.' });
+    if (!(await limiteEscrita('adm-notificacoes')))
+      return res.status(429).json({ erro: 'Muitos envios. Aguarde um pouco.' });
+    const resultado = await PUSH.enviarParaTodos(montado.payload);
+    return res.json({ ok: true, previa: montado.payload, resultado });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
 module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
   'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
   'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
@@ -1502,4 +1570,5 @@ module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me':
   'ranking': ranking, 'ranking-adm': ranking_adm,
   'loja': loja, 'loja-adm': loja_adm,
   'strava': strava, 'strava-callback': strava_callback,
+  'notificacoes': notificacoes, 'notificacoes-adm': notificacoes_adm,
   'resultados': RES.resultados, 'resultados-adm': RES.resultados_adm };

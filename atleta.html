@@ -187,6 +187,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="ranking">🏅 Ranking Anual</button>
     <button data-tela="loja">🛍️ Loja da Equipe</button>
     <button data-tela="retrospectiva">🎉 Retrospectiva</button>
+    <button data-tela="notificacoes">🔔 Notificações</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -538,6 +539,13 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <p class="sub">Seu ano de corrida em números, a partir dos treinos e tempos que você mesmo registrou aqui. Gere a imagem e compartilhe com a equipe! 🏃💚</p>
      <label>Ano<select id="retroAno"></select></label>
      <div id="retroConteudo" class="sub" style="margin-top:16px">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-notificacoes">
+     <h2>🔔 Notificações no celular</h2>
+     <p class="sub">Receba avisos da equipe neste aparelho: prova e retirada de kit, novo desafio do mês e novo treinão. É <strong>opcional</strong>, sem propaganda, e você pode <strong>desligar quando quiser</strong> aqui mesmo. O aviso leva só o texto da equipe — nenhum dado seu vai junto.</p>
+     <div id="notifBox"><p class="sub">Carregando…</p></div>
+     <p class="sub" style="font-size:13px">📱 No <strong>iPhone</strong>, notificações só funcionam com o aplicativo instalado: Compartilhar → “Adicionar à Tela de Início”, abra pelo ícone e ative aqui. No Android, funciona no navegador ou no aplicativo instalado.</p>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -2463,12 +2471,73 @@ async function carregarLoja(render=true){
 }
 
 function mostrarTela(tela){
+
+// ===== Notificações Web Push (opt-in; iPhone exige PWA instalado) =====
+function chaveVapidBytes(b64){
+ const pad="=".repeat((4-b64.length%4)%4);
+ const bruto=atob((b64+pad).replace(/-/g,"+").replace(/_/g,"/"));
+ const bytes=new Uint8Array(bruto.length);
+ for(let i=0;i<bruto.length;i++)bytes[i]=bruto.charCodeAt(i);
+ return bytes;
+}
+async function registroSW(){
+ if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))return null;
+ return navigator.serviceWorker.ready;
+}
+async function carregarNotificacoes(){
+ const box=$("#notifBox");if(!box)return;
+ const j=await api("/api/atleta/notificacoes");const n=j.notificacoes||{};
+ if(!n.configurado){
+  box.innerHTML='<div class="aviso">🔔 <strong>Notificações aguardando ativação</strong> pela equipe. Em breve você poderá ativar os avisos aqui.</div>';
+  return}
+ const reg=await registroSW();
+ if(!reg){
+  box.innerHTML='<div class="aviso">Este navegador não suporta notificações aqui. No iPhone, instale o aplicativo (Compartilhar → “Adicionar à Tela de Início”), abra pelo ícone e volte nesta tela.</div>';
+  return}
+ const atual=await reg.pushManager.getSubscription();
+ if(Notification.permission==="denied"){
+  box.innerHTML='<div class="aviso">As notificações estão <strong>bloqueadas</strong> nas configurações deste aparelho/navegador. Libere as notificações do site nas configurações e volte aqui para ativar.</div>';
+  return}
+ if(atual){
+  box.innerHTML='<div class="item"><h3>🔔 Notificações ativadas neste aparelho ✅</h3>'
+   +'<div class="meta">Você recebe avisos de prova/kit, desafio do mês e treinão. Aparelhos ativados na sua conta: '+(n.aparelhos||1)+'.</div></div>'
+   +'<p><button class="btn ghost" type="button" id="btnDesativarNotif">Desligar notificações neste aparelho</button></p>'
+   +'<p class="erro" id="notifErro"></p>';
+  $("#btnDesativarNotif").onclick=async e=>{
+   e.target.disabled=true;
+   try{
+    await api("/api/atleta/notificacoes",{method:"POST",body:JSON.stringify({acao:"desassinar",endpoint:atual.endpoint})});
+    await atual.unsubscribe();
+    carregarNotificacoes();
+   }catch(err){$("#notifErro").textContent=err.message;e.target.disabled=false}};
+  return}
+ box.innerHTML='<p class="sub">Toque para ativar <strong>neste aparelho</strong>. O navegador vai pedir sua permissão — é você quem decide.</p>'
+  +'<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" id="notifConsentimento" style="margin-top:4px">'
+  +'<span>Aceito receber avisos da Nature\'s Prime Run neste aparelho (prova/kit, desafio e treinão). Posso desligar quando quiser.</span></label>'
+  +'<p><button class="btn" type="button" id="btnAtivarNotif">🔔 Ativar notificações</button></p>'
+  +'<p class="erro" id="notifErro"></p><p class="ok" id="notifOk"></p>';
+ $("#btnAtivarNotif").onclick=async e=>{
+  const erro=$("#notifErro");erro.textContent="";
+  if(!$("#notifConsentimento").checked){erro.textContent="Marque o aceite para ativar.";return}
+  e.target.disabled=true;
+  try{
+   const permissao=await Notification.requestPermission();
+   if(permissao!=="granted")throw new Error("Permissão não concedida. Você pode ativar depois, quando quiser.");
+   const sub=await reg.pushManager.subscribe({userVisibleOnly:true,
+    applicationServerKey:chaveVapidBytes(n.chavePublica)});
+   await api("/api/atleta/notificacoes",{method:"POST",body:JSON.stringify(
+    {acao:"assinar",consentimento:true,inscricao:sub.toJSON()})});
+   carregarNotificacoes();
+  }catch(err){erro.textContent=err.message;e.target.disabled=false}};
+}
+
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
  if(tela==="evolucao")carregarInscricoesEvolucao();
  if(tela==="treinos")carregarTreinos().catch(e=>{$("#treinosResumo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="ranking")carregarRanking().catch(e=>{$("#rankingConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela==="notificacoes")carregarNotificacoes().catch(e=>{$("#notifBox").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="retrospectiva")carregarRetrospectiva().catch(e=>{$("#retroConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="loja")carregarLoja().catch(e=>{$("#lojaConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="mural")carregarMural().catch(e=>{$("#muralConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});

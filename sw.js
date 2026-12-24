@@ -93,3 +93,33 @@ self.addEventListener('fetch', (e) => {
   }
   // atleta.html, admin.html, inscricao.html e o resto: rede direto, sem cache
 });
+
+// ---- Notificações Web Push (opt-in do atleta na Área do Atleta) ----
+self.addEventListener('push', (e) => {
+  let dados = {};
+  try { dados = e.data ? e.data.json() : {}; } catch (err) { dados = {}; }
+  const titulo = String(dados.titulo || "Nature's Prime Run").slice(0, 80);
+  const opcoes = {
+    body: String(dados.texto || 'Você tem um aviso da equipe.').slice(0, 180),
+    icon: 'assets/icons/icon.svg',
+    badge: 'assets/icons/icon.svg',
+    tag: String(dados.tag || 'natures-prime-run').slice(0, 40),
+    data: { link: /^\/?[a-z0-9-]+\.html(\?[a-z0-9=&_-]*)?$/i.test(String(dados.link || ''))
+      ? String(dados.link) : '/atleta.html' }
+  };
+  e.waitUntil(self.registration.showNotification(titulo, opcoes));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const link = (e.notification.data && e.notification.data.link) || '/atleta.html';
+  const destino = new URL(link, self.registration.scope).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((janelas) => {
+      for (const janela of janelas) {
+        if (janela.url === destino && 'focus' in janela) return janela.focus();
+      }
+      return self.clients.openWindow(destino);
+    })
+  );
+});

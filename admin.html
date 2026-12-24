@@ -882,6 +882,55 @@ function resIndividual(){
  resPrevia();
 }
 
+
+// ---- Notificações push (ADM: prévia + confirmação, sem simular) ----
+async function notifAdmApi(corpo){
+ const r=await fetch("/api/atleta/notificacoes-adm",corpo
+  ?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(corpo)}
+  :undefined);
+ const j=await r.json().catch(()=>({}));
+ return {ok:r.ok,j};
+}
+let notifAdmCorpo=null;
+async function notifAdmCarregar(){
+ const box=$("#notifAdmStatus");if(!box)return;
+ if(!ONLINE){box.innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para enviar notificações.");return}
+ const{ok,j}=await notifAdmApi(null);
+ if(!ok){box.innerHTML=vazio("Não consegui carregar. Recarregue a página logado.");return}
+ const ins=j.inscritos||{};
+ box.innerHTML=(j.configurado
+  ?'<p class="sub">✅ Ativado. <strong>'+(ins.atletas||0)+' atleta(s)</strong> aceitaram ('+(ins.aparelhos||0)+' aparelho(s)).</p>'
+  :'<p class="sub">⏳ <strong>Aguardando ativação:</strong> configure as chaves VAPID na Vercel (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT) e faça redeploy. Nada é enviado antes disso.</p>');
+ const form=$("#formNotifAdm");if(!form)return;
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  $("#notifAdmErro").textContent="";$("#notifAdmOk").textContent="";
+  const f=new FormData(form);
+  const corpo=f.get("modelo")
+   ?{modelo:f.get("modelo"),dados:{nome:f.get("nome"),data:f.get("data"),metaKm:f.get("metaKm")||undefined}}
+   :{titulo:f.get("titulo"),texto:f.get("texto"),link:f.get("link")};
+  const r=await notifAdmApi(corpo);
+  if(!r.ok){$("#notifAdmErro").textContent=r.j.erro||"Erro ao montar a prévia.";return}
+  notifAdmCorpo=corpo;
+  const pv=r.j.previa||{};const ins2=r.j.inscritos||{};
+  $("#notifAdmPrevia").innerHTML='<div class="chart" style="margin:12px 0"><h3 style="margin-top:0">Prévia</h3>'
+   +'<p><strong>'+esc(pv.titulo||"")+'</strong><br>'+esc(pv.texto||"")+'<br><span class="sub">Ao tocar abre: '+esc(pv.link||"")+'</span></p>'
+   +'<p class="sub">Vai para <strong>'+(ins2.atletas||0)+' atleta(s)</strong> que aceitaram. Confira e confirme no botão de enviar.</p></div>';
+  $("#btnNotifEnviar").disabled=!r.j.configurado;
+  if(!r.j.configurado)$("#notifAdmErro").textContent="Aguardando ativação das chaves VAPID — envio desabilitado, nada foi enviado.";
+ };
+ $("#btnNotifEnviar").onclick=async e=>{
+  if(!notifAdmCorpo)return;
+  if(!confirm("Enviar este aviso agora para os atletas que aceitaram notificações?"))return;
+  e.target.disabled=true;$("#notifAdmErro").textContent="";$("#notifAdmOk").textContent="Enviando…";
+  const r=await notifAdmApi({...notifAdmCorpo,confirmado:true});
+  if(!r.ok){$("#notifAdmErro").textContent=r.j.erro||"Erro ao enviar.";$("#notifAdmOk").textContent="";e.target.disabled=false;return}
+  const res=r.j.resultado||{};
+  $("#notifAdmOk").textContent="Enviado ✅ "+(res.enviados||0)+" aparelho(s), "+(res.falhas||0)+" falha(s), "+(res.removidas||0)+" inscrição(ões) expirada(s) removida(s).";
+  notifAdmCarregar();
+ };
+}
+
 const MENUS=[
  ["dashboard","Visão geral","Resumo da equipe, eventos, inscrições e financeiro","◈"],
  ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
@@ -900,13 +949,14 @@ const MENUS=[
  ["resultados","Resultados","Importar resultado oficial e ligar ao atleta","🏅"],
  ["equipes","Equipes","Equipes presentes nas inscrições","⚑"],
  ["patrocinadores","Patrocinadores","Parceiros e patrocinadores da equipe","◆"],
+ ["notificacoes","Notificações","Aviso push no celular dos atletas que aceitaram","🔔"],
  ["comunicacao","Comunicação","Avisos aos atletas com histórico e status de envio","✉"],
  ["relatorios","Relatórios","Exportar dados em CSV/Excel","▦"],
  ["config","Configurações","Dados da equipe e cópia de segurança","⚙"],
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","notificacoes","comunicacao","relatorios","config"];
 let tela="dashboard",editando=null;
 $("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
 $("#collapse").onclick=()=>$("#side").classList.toggle("mini");
@@ -1525,6 +1575,39 @@ mural(){
  </div>
  <div id="muralAdmLista"><p class="sub">Carregando mural…</p></div>`;
  muralAdmCarregar();
+},
+notificacoes(){
+ $("#view").innerHTML=`
+ <div class="chart" style="max-width:720px;margin-bottom:18px">
+  <h3>🔔 Notificações no celular dos atletas</h3>
+  <p class="sub">Aviso push só para quem <strong>ativou na Área do Atleta</strong> (opt-in). Sem as chaves VAPID na Vercel, nada é enviado nem simulado — a tela avisa que está aguardando ativação.</p>
+  <div id="notifAdmStatus"><p class="sub">Carregando…</p></div>
+  <form id="formNotifAdm">
+   <label>Modelo pronto
+    <select name="modelo">
+     <option value="">Aviso livre (escrever abaixo)</option>
+     <option value="prova-kit">🏁 Prova chegando / retirada de kit</option>
+     <option value="desafio-novo">🏆 Novo Desafio do Mês</option>
+     <option value="treinao-novo">👥 Novo treinão da equipe</option>
+    </select></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:2;min-width:200px">Nome (prova/desafio/treinão)<input name="nome" maxlength="80"></label>
+    <label style="flex:1;min-width:140px">Data (texto)<input name="data" maxlength="30" placeholder="ex.: sábado, 7h"></label>
+    <label style="flex:1;min-width:120px">Meta km (desafio)<input name="metaKm" type="number" min="0" step="0.1"></label>
+   </div>
+   <label>Título do aviso livre<input name="titulo" maxlength="80" placeholder="ex.: 🏁 Prova chegando!"></label>
+   <label>Texto curto<input name="texto" maxlength="180" placeholder="ex.: Confira o kit e a largada na Área do Atleta."></label>
+   <label>Link ao tocar (página do site)<input name="link" maxlength="80" value="/atleta.html"></label>
+   <p class="erro" id="notifAdmErro" style="color:#C0392B;min-height:20px"></p>
+   <p class="sub" id="notifAdmOk" style="color:#57851F"></p>
+   <div id="notifAdmPrevia"></div>
+   <p style="display:flex;gap:10px;flex-wrap:wrap">
+    <button class="btn ghost" type="submit">👁️ Ver prévia</button>
+    <button class="btn" type="button" id="btnNotifEnviar" disabled>🔔 Enviar para quem aceitou</button>
+   </p>
+  </form>
+ </div>`;
+ notifAdmCarregar();
 },
 ranking(){
  const anoAtual=new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}).slice(0,4);
