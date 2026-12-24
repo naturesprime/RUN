@@ -191,6 +191,14 @@ async function sincronizarPagamento(pagamentoMp) {
       }
     } catch (e) { console.error('Falha ao atualizar proposta de patrocínio:', e.message); }
   }
-  return { encontrado: true, transacaoId: reg.id, status: reg.status, mudou: antes !== reg.status, inscricaoId: reg.inscricaoId, eventoId: reg.eventoId };
+  // Loja da Equipe: pedido só vira "pago" (e o estoque só baixa) aqui,
+  // com pagamento consultado na API — nunca pelo retorno à página.
+  if (reg.tipo === 'loja' && reg.pedidoId) {
+    try {
+      await require('./_loja').sincronizarPedidoLoja(reg.pedidoId, reg.status,
+        { confirmadoEm: reg.confirmadoEm, mpPaymentId: reg.mpPaymentId, metodo: reg.metodo });
+    } catch (e) { console.error('Falha ao atualizar pedido da loja:', e.message); }
+  }
+  return { encontrado: true, transacaoId: reg.id, status: reg.status, mudou: antes !== reg.status, inscricaoId: reg.inscricaoId, eventoId: reg.eventoId, pedidoId: reg.pedidoId || null };
 }
 module.exports = { cfg, configurado, transparenteConfigurado, criarPix, criarPreferencia, criarOrdemPix, criarOrdemCartao, consultarOrdem, sincronizarOrdem, pagamentoDaOrdem, consultarPagamento, assinaturaValida, sincronizarPagamento, MAPA };

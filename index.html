@@ -332,6 +332,7 @@ footer{background:#fff;border-top:1px solid var(--line);color:var(--muted);margi
       <a href="#resultados">Resultados</a>
       <a href="#calendario">Calendário</a>
       <a href="#comunidade">Comunidade</a>
+      <a href="#loja-equipe">Loja</a>
       <a href="#patrocinadores">Patrocinadores</a>
       <a href="#suporte">Suporte</a>
     <button type="button" class="btn btn-green" id="btnInstalarApp" hidden style="padding:9px 16px;min-height:36px">📲 Instalar aplicativo</button></div>
@@ -368,6 +369,33 @@ fetch(location.hostname.endsWith("github.io")?"https://natures-prime-run.vercel.
     :(["Publicado","Inscrições abertas"].includes(e.status)&&e.valor?'<a href="https://natures-prime-run.vercel.app/inscricao.html?evento='+encodeURIComponent(e.id)+'" style="display:inline-block;background:#00713A;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Inscreva-se e pague online</a>':""))
   +"</article>";
  }).join("");
+}).catch(()=>{});
+</script>
+
+<section id="loja-equipe" style="max-width:1100px;margin:36px auto 72px;padding:0 20px;font-family:system-ui,sans-serif"></section>
+<script>
+// Vitrine pública da Loja da Equipe: só produtos ativos, sem dado pessoal.
+// Comprar exige login na Área do Atleta (identificação mínima).
+fetch(location.hostname.endsWith("github.io")?"https://natures-prime-run.vercel.app/api/atleta/loja":"/api/atleta/loja").then(r=>r.json()).then(d=>{
+ const produtos=(d.produtos||[]); if(!produtos.length)return;
+ const sec=document.getElementById("loja-equipe");
+ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const brl=v=>Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+ sec.innerHTML='<h2 style="margin-bottom:6px">🛍️ Loja da Equipe</h2>'
+  +'<p style="margin:0 0 12px">Camisa e produtos oficiais. Pague no Pix ou cartão pela Área do Atleta.</p>'
+  +produtos.map(p=>{
+   const foto=/^https?:\/\//i.test(p.foto||"")?esc(p.foto):"";
+   const esgotado=(p.variacoes||[]).every(v=>v.disponivel===0);
+   return '<article style="border:1px solid #e5e7eb;border-radius:14px;padding:18px;margin:12px 0;background:#fff;overflow-wrap:break-word">'
+    +(foto?'<img src="'+foto+'" alt="'+esc(p.nome)+'" style="display:block;width:100%;max-height:320px;object-fit:cover;border-radius:10px;margin-bottom:14px" loading="lazy">':"")
+    +'<h3 style="margin:0 0 8px;line-height:1.3">'+esc(p.nome)+"</h3>"
+    +(p.descricao?'<p style="margin:8px 0;line-height:1.6">'+esc(p.descricao)+"</p>":"")
+    +'<p style="margin:10px 0 14px"><strong>'+brl(p.preco)+"</strong>"
+    +((p.variacoes||[]).length?" · Tamanhos: "+p.variacoes.map(v=>esc(v.nome)+(v.disponivel===0?" (esgotado)":"")).join(", "):"")+"</p>"
+    +(esgotado?'<span style="display:inline-block;background:#e5e7eb;color:#374151;padding:12px 20px;border-radius:10px;font-weight:700">Esgotado</span>'
+      :'<a href="https://natures-prime-run.vercel.app/atleta.html" style="display:inline-block;background:#00713A;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Comprar na Área do Atleta</a>')
+    +"</article>";
+  }).join("");
 }).catch(()=>{});
 </script>
 

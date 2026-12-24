@@ -185,6 +185,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="percursos">🗺️ Percursos da Equipe</button>
     <button data-tela="mural">👏 Mural da Equipe</button>
     <button data-tela="ranking">🏅 Ranking Anual</button>
+    <button data-tela="loja">🛍️ Loja da Equipe</button>
     <button data-tela="retrospectiva">🎉 Retrospectiva</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
@@ -522,6 +523,14 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <p class="sub">Pontos do ano por prova, desafio e treinão — só com dados já registrados aqui. O ranking mostra <strong>só nome e pontos</strong>, e só de quem aceitar aparecer. Você vê seus pontos mesmo sem aparecer. 💚</p>
      <label>Ano<select id="rankingAno"></select></label>
      <div id="rankingConteudo" class="sub" style="margin-top:16px">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-loja">
+     <h2>🛍️ Loja da Equipe</h2>
+     <p class="sub">Camisa e produtos oficiais da Nature's Prime Run. Pague no <strong>Pix</strong> (qualquer banco, sem precisar de conta no Mercado Pago) ou no cartão. A entrega é combinada com a equipe — sem frete cobrado aqui.</p>
+     <div id="lojaConteudo" class="sub">Carregando…</div>
+     <div id="lojaCarrinho"></div>
+     <div id="lojaPedidos" style="margin-top:20px"></div>
     </div>
 
     <div class="card tela oculto" id="tela-retrospectiva">
@@ -2356,6 +2365,103 @@ function gerarImagemRetrospectiva(){
  },"image/png");
 }
 
+
+// ===== Loja da Equipe (produtos/pedidos no servidor; preço sempre do servidor) =====
+let lojaProdutos=[],lojaCarrinho=[],lojaPedidos=[];
+const lojaStatus={aguardando:"⏳ Aguardando pagamento",pago:"✅ Pago — combinar entrega com a equipe",entregue:"📦 Entregue",cancelado:"❌ Cancelado"};
+function lojaRender(){
+ const box=$("#lojaConteudo");
+ if(!lojaProdutos.length){box.innerHTML='<div class="aviso">A loja ainda não tem produtos cadastrados. Fique de olho — a camisa oficial vem aí! 👕💚</div>';}
+ else box.innerHTML=lojaProdutos.map(p=>{
+  const vars=p.variacoes.map(v=>'<option value="'+esc(v.nome)+'"'+(v.disponivel===0?" disabled":"")+'>'+esc(v.nome)+(v.disponivel===0?" — esgotado":v.disponivel!=null?" — "+v.disponivel+" un.":"")+"</option>").join("");
+  const esgotado=p.variacoes.every(v=>v.disponivel===0);
+  return '<div class="item">'+(p.foto?'<img src="'+esc(p.foto)+'" alt="'+esc(p.nome)+'" style="max-width:100%;border-radius:12px;margin-bottom:10px" loading="lazy">':"")
+   +"<h3>"+esc(p.nome)+'</h3><div class="meta">'+esc(p.descricao||"")+'<br><strong style="font-size:18px">'+brl(p.preco)+"</strong></div>"
+   +'<div class="grid" style="margin-top:10px"><label>Tamanho/variação<select id="lojaVar-'+esc(p.id)+'">'+vars+'</select></label>'
+   +'<label>Quantidade<input id="lojaQtd-'+esc(p.id)+'" type="number" min="1" max="20" value="1"></label></div>'
+   +'<p style="margin-top:10px"><button class="btn" type="button" data-loja-add="'+esc(p.id)+'"'+(esgotado?" disabled":"")+">"+(esgotado?"Esgotado":"🛒 Adicionar ao carrinho")+"</button></p></div>";
+ }).join("");
+ box.querySelectorAll("[data-loja-add]").forEach(b=>b.onclick=()=>{
+  const p=lojaProdutos.find(x=>x.id===b.dataset.lojaAdd);if(!p)return;
+  const variacao=document.getElementById("lojaVar-"+p.id).value;
+  const qtd=Math.max(1,Math.min(20,Math.round(+document.getElementById("lojaQtd-"+p.id).value)||1));
+  const ex=lojaCarrinho.find(i=>i.produtoId===p.id&&i.variacao===variacao);
+  if(ex)ex.qtd=Math.min(20,ex.qtd+qtd);else lojaCarrinho.push({produtoId:p.id,nome:p.nome,variacao,preco:p.preco,qtd});
+  lojaRenderCarrinho();
+ });
+ lojaRenderCarrinho();lojaRenderPedidos();
+}
+function lojaRenderCarrinho(){
+ const box=$("#lojaCarrinho");if(!box)return;
+ if(!lojaCarrinho.length){box.innerHTML="";return;}
+ const total=lojaCarrinho.reduce((t,i)=>t+i.preco*i.qtd,0);
+ box.innerHTML='<div class="item"><h3>🛒 Seu carrinho</h3><div class="meta">'
+  +lojaCarrinho.map((i,idx)=>esc(i.qtd)+"x "+esc(i.nome)+" ("+esc(i.variacao)+") — "+brl(i.preco*i.qtd)
+    +' <button class="btn ghost sm" type="button" data-loja-remover="'+idx+'">remover</button>').join("<br>")
+  +'<br><strong>Total: '+brl(total)+'</strong></div>'
+  +'<p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">'
+  +'<button class="btn" type="button" id="lojaPagarPix">Pagar no Pix</button>'
+  +'<button class="btn ghost" type="button" id="lojaPagarCartao">Pagar no cartão</button></p>'
+  +'<p class="sub">O pagamento é processado pelo Mercado Pago. No Pix, pague de qualquer banco — não precisa ter conta lá.</p>'
+  +'<p class="erro" id="lojaErro"></p><div id="lojaPagamento"></div></div>';
+ box.querySelectorAll("[data-loja-remover]").forEach(b=>b.onclick=()=>{lojaCarrinho.splice(+b.dataset.lojaRemover,1);lojaRenderCarrinho();});
+ $("#lojaPagarPix").onclick=()=>lojaComprar("pix");
+ $("#lojaPagarCartao").onclick=()=>lojaComprar("cartao");
+}
+async function lojaComprar(metodo){
+ const erro=$("#lojaErro");erro.textContent="";
+ try{
+  const j=await api("/api/atleta/loja",{method:"POST",body:JSON.stringify({acao:"comprar",metodo,
+   idempotencyKey:"loja-"+Date.now()+"-"+Math.random().toString(36).slice(2),
+   itens:lojaCarrinho.map(i=>({produtoId:i.produtoId,variacao:i.variacao,qtd:i.qtd}))})});
+  lojaCarrinho=[];lojaPedidos.unshift(j.pedido);lojaRenderCarrinho();lojaRenderPedidos();
+  const pag=$("#lojaPagamento");
+  if(j.pedido.pixCopiaCola){
+   pag.innerHTML='<div style="text-align:center"><strong>Pix gerado! Escaneie o QR Code ou copie o código:</strong>'
+    +(j.pedido.qrCodeBase64?'<div><img alt="QR Code Pix" style="max-width:260px;width:100%" src="data:image/png;base64,'+esc(j.pedido.qrCodeBase64)+'"></div>':"")
+    +'<textarea readonly rows="3" style="width:100%">'+esc(j.pedido.pixCopiaCola)+"</textarea>"
+    +'<p class="sub">Depois de pagar, toque em <strong>Já paguei — conferir</strong> nos seus pedidos abaixo.</p></div>';
+  }else if(j.pedido.checkoutUrl){
+   pag.innerHTML='<p><a class="btn" href="'+esc(j.pedido.checkoutUrl)+'" target="_blank" rel="noopener noreferrer">Abrir pagamento no Mercado Pago</a></p>'
+    +'<p class="sub">Depois de pagar, volte aqui e toque em <strong>Já paguei — conferir</strong> nos seus pedidos abaixo.</p>';
+  }
+  await carregarLoja(false);
+ }catch(e){erro.textContent=e.message;}
+}
+function lojaRenderPedidos(){
+ const box=$("#lojaPedidos");if(!box)return;
+ if(!lojaPedidos.length){box.innerHTML="";return;}
+ box.innerHTML="<h3>Meus pedidos</h3>"+lojaPedidos.map(p=>'<div class="item"><div class="meta">'
+  +p.itens.map(i=>esc(i.qtd)+"x "+esc(i.nome)+" ("+esc(i.variacao)+")").join("<br>")
+  +"<br><strong>"+brl(p.total)+"</strong> · "+esc(lojaStatus[p.status]||p.status)
+  +"<br>Pedido em "+dataHora(p.criadoEm)+(p.pagoEm?" · Pago em "+dataHora(p.pagoEm):"")+(p.entregueEm?" · Entregue em "+dataHora(p.entregueEm):"")
+  +(p.status==="aguardando"&&p.checkoutUrl?'<br><a href="'+esc(p.checkoutUrl)+'" target="_blank" rel="noopener noreferrer">Abrir link de pagamento</a>':"")
+  +(p.status==="aguardando"&&p.pixCopiaCola?'<br>Pix copia e cola: <code style="word-break:break-all">'+esc(p.pixCopiaCola)+"</code>":"")
+  +"</div>"
+  +(p.status==="aguardando"?'<p style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn sm" type="button" data-loja-conferir="'+esc(p.id)+'">Já paguei — conferir</button>'
+    +'<button class="btn ghost sm" type="button" data-loja-cancelar="'+esc(p.id)+'">Cancelar pedido</button></p>':"")
+  +"</div>").join("")+'<p class="erro" id="lojaPedidosErro"></p>';
+ box.querySelectorAll("[data-loja-conferir]").forEach(b=>b.onclick=async()=>{
+  try{const j=await api("/api/atleta/loja",{method:"POST",body:JSON.stringify({acao:"status-pedido",pedidoId:b.dataset.lojaConferir})});
+   const i=lojaPedidos.findIndex(x=>x.id===j.pedido.id);if(i>=0)lojaPedidos[i]=j.pedido;
+   lojaRenderPedidos();
+   if(j.pedido.status==="aguardando")$("#lojaPedidosErro").textContent="Ainda não confirmou. Se você acabou de pagar, aguarde um minutinho e confira de novo.";
+  }catch(e){$("#lojaPedidosErro").textContent=e.message;}
+ });
+ box.querySelectorAll("[data-loja-cancelar]").forEach(b=>b.onclick=async()=>{
+  if(!confirm("Cancelar este pedido aguardando pagamento?"))return;
+  try{const j=await api("/api/atleta/loja",{method:"POST",body:JSON.stringify({acao:"cancelar-pedido",pedidoId:b.dataset.lojaCancelar})});
+   const i=lojaPedidos.findIndex(x=>x.id===j.pedido.id);if(i>=0)lojaPedidos[i]=j.pedido;
+   await carregarLoja(false);
+  }catch(e){$("#lojaPedidosErro").textContent=e.message;}
+ });
+}
+async function carregarLoja(render=true){
+ const j=await api("/api/atleta/loja");
+ lojaProdutos=j.produtos||[];lojaPedidos=j.meusPedidos||[];
+ if(render!==false)lojaRender();else{lojaRender();}
+}
+
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
@@ -2364,10 +2470,11 @@ function mostrarTela(tela){
  if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="ranking")carregarRanking().catch(e=>{$("#rankingConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="retrospectiva")carregarRetrospectiva().catch(e=>{$("#retroConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela==="loja")carregarLoja().catch(e=>{$("#lojaConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="mural")carregarMural().catch(e=>{$("#muralConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="percursos")carregarPercursos().catch(e=>{$("#percursosConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="treinoes")carregarTreinoes().catch(e=>{$("#treinoesConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="hidratacao"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural"&&tela!=="retrospectiva"&&tela!=="ranking")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="hidratacao"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural"&&tela!=="retrospectiva"&&tela!=="ranking"&&tela!=="loja")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{

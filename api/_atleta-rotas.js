@@ -369,6 +369,8 @@ const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
     treinos: await docTreinos(atleta.id),
     strava: ST.statusPublico(await ST.docStrava(atleta.id)),
     mural: await muralDoAtleta(atleta.id),
+    pedidosLoja: (await LOJA.docLoja()).pedidos.filter(p => p.atletaId === atleta.id)
+      .map(p => LOJA.pedidoPublico(p)),
     rankingAnual: { aparecer: (await docTreinos(atleta.id)).ranking.aparecer === true },
     resultadosOficiais: RES.resultadosDoAtleta(await RES.docResultados(), atleta, inscricoes),
     inscricoes: inscricoes.map(i => A.inscricaoResumo(db, i)),
@@ -402,6 +404,13 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   await RES.anonimizarResultadosDoAtleta(atleta.id,
     idsMinhasInscricoes);
   await limparMuralDoAtleta(atleta.id);
+  // Loja: anonimiza o comprador (pedido/valor preservados por obrigação fiscal).
+  const docLoja = await LOJA.docLoja(); let lojaMudou = false;
+  for (const p of docLoja.pedidos) if (p.atletaId === atleta.id) {
+    p.comprador = { nome: 'Atleta excluído' }; delete p.atletaId;
+    delete p.idempotencyKey; lojaMudou = true;
+  }
+  if (lojaMudou) await LOJA.salvarDocLoja(docLoja);
   await ST.apagarDocStrava(atleta.id);
   await A.kv.delChave('treinos/' + atleta.id);
   await A.kv.delChave('atleta/' + atleta.id);
@@ -1293,6 +1302,195 @@ const strava_callback = async (req, res) => {
   } catch (e) { return voltar('erro'); }
 };
 
+// ---- Loja da Equipe (camisa/produtos com Pix/cartão via Mercado Pago) ----
+// Vitrine pública só com produtos ativos (sem dado pessoal). Compra exige
+// atleta logado (identificação mínima = conta). Preço/estoque do servidor;
+// pedido só vira "pago" pelo webhook HMAC + API (api/_mp.js) ou polling
+// que consulta a API. Começa vazia: o ADM cadastra produtos/preços reais.
+const LOJA = require('./_loja');
+const loja = async (req, res) => {
+  try {
+    require('./_seguranca').corsPublico(req, res, 'GET,POST,OPTIONS');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+    const doc = await LOJA.docLoja();
+    const atleta = await A.atletaDaSessao(req).catch(() => null);
+    if (req.method === 'GET') {
+      return res.json({ ok: true, logado: !!atleta,
+        produtos: doc.produtos.filter(p => p.ativo !== false).map(p => LOJA.produtoPublico(doc, p)),
+        meusPedidos: atleta ? doc.pedidos.filter(p => p.atletaId === atleta.id)
+          .sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))
+          .map(LOJA.pedidoPublico) : [] });
+    }
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    if (!atleta) return res.status(401).json({ erro: 'Faça login na Área do Atleta para comprar na loja da equipe.' });
+    const d = await A.corpo(req);
+    if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Requisição inválida.' });
+    if (d.acao === 'status-pedido' || d.acao === 'cancelar-pedido') {
+      const pedido = doc.pedidos.find(p => p.id === String(d.pedidoId || '') && p.atletaId === atleta.id);
+      if (!pedido) return res.status(404).json({ erro: 'Pedido não encontrado.' });
+      if (d.acao === 'cancelar-pedido') {
+        if (pedido.status !== 'aguardando')
+          return res.status(409).json({ erro: 'Só dá para cancelar pedido aguardando pagamento. Fale com a equipe.' });
+        pedido.status = 'cancelado'; pedido.canceladoEm = new Date().toISOString();
+        pedido.motivoCancelamento = 'Cancelado pelo comprador';
+        await LOJA.salvarDocLoja(doc);
+        return res.json({ ok: true, pedido: LOJA.pedidoPublico(pedido) });
+      }
+      // Polling: consulta a API do MP e sincroniza (retorno de página nunca confirma).
+      if (pedido.status === 'aguardando' && pedido.transacaoId) {
+        const mp = require('./_mp');
+        const db = await A.ler();
+        const reg = (db.pagamentos || []).find(p => p.id === pedido.transacaoId);
+        try {
+          if (reg && reg.mpOrderId && mp.transparenteConfigurado())
+            await mp.sincronizarOrdem(await mp.consultarOrdem(reg.mpOrderId));
+          else if (reg && reg.mpPaymentId && mp.configurado())
+            await mp.sincronizarPagamento(await mp.consultarPagamento(reg.mpPaymentId));
+        } catch (e) { /* mantém último status conhecido */ }
+        const doc2 = await LOJA.docLoja();
+        const atual = doc2.pedidos.find(p => p.id === pedido.id) || pedido;
+        return res.json({ ok: true, pedido: LOJA.pedidoPublico(atual) });
+      }
+      return res.json({ ok: true, pedido: LOJA.pedidoPublico(pedido) });
+    }
+    if (d.acao !== 'comprar') return res.status(400).json({ erro: 'Ação inválida.' });
+    if (!(await limiteEscrita(atleta.id)))
+      return res.status(429).json({ erro: 'Muitas tentativas. Aguarde um pouco e tente novamente.' });
+    const mp = require('./_mp');
+    if (!mp.configurado())
+      return res.status(501).json({ erro: 'Pagamento online ainda não configurado. Fale com a equipe para comprar.' });
+    const idem = A.texto(d.idempotencyKey, 80);
+    if (idem) {
+      const anterior = doc.pedidos.find(p => p.atletaId === atleta.id && p.idempotencyKey === idem);
+      if (anterior) return res.json({ ok: true, jaExistia: true, pedido: LOJA.pedidoPublico(anterior) });
+    }
+    const m = LOJA.montarItens(doc, d.itens);
+    if (m.erro) return res.status(400).json({ erro: m.erro });
+    if (doc.pedidos.length >= 5000) return res.status(400).json({ erro: 'Limite de pedidos atingido. Fale com a equipe.' });
+    const metodo = d.metodo === 'cartao' ? 'cartao' : 'pix';
+    const pedido = { id: LOJA.novoId(), atletaId: atleta.id,
+      comprador: { nome: atleta.nome, email: atleta.email, telefone: atleta.telefone || '' },
+      itens: m.itens, total: m.total, status: 'aguardando',
+      metodo: metodo === 'pix' ? 'Pix' : 'Cartão', estoqueBaixado: false,
+      idempotencyKey: idem || null, transacaoId: LOJA.novoId(),
+      criadoEm: new Date().toISOString(),
+      expiraEm: new Date(Date.now() + 24 * 3600 * 1000).toISOString() };
+    doc.pedidos.push(pedido);
+    await LOJA.salvarDocLoja(doc); // pedido (e reserva de estoque) antes da cobrança
+    const db = await A.ler(); db.pagamentos = db.pagamentos || [];
+    const descricao = 'Loja Nature\'s Prime Run — ' +
+      m.itens.map(i => i.qtd + 'x ' + i.nome + ' (' + i.variacao + ')').join(', ');
+    const reg = { id: pedido.transacaoId, tipo: 'loja', pedidoId: pedido.id,
+      atleta: atleta.nome, valor: m.total, metodo: pedido.metodo,
+      status: 'Pendente', statusMp: 'pending', criadoEm: pedido.criadoEm,
+      expiraEm: pedido.expiraEm, descricao: descricao.slice(0, 200) };
+    db.pagamentos.push(reg);
+    await A.salvar(db); // transação existe ANTES da cobrança (webhook encontra)
+    const origem = 'https://' + (req.headers.host || 'natures-prime-run.vercel.app');
+    try {
+      if (metodo === 'pix' && mp.transparenteConfigurado()) {
+        try {
+          const ordem = await mp.criarOrdemPix({ valor: m.total, descricao,
+            email: atleta.email, nome: atleta.nome, cpf: atleta.cpf, transacaoId: pedido.transacaoId });
+          const pag = mp.pagamentoDaOrdem(ordem); const pm = pag.payment_method || {};
+          if (!pm.qr_code) throw new Error('Mercado Pago não devolveu o QR Code Pix');
+          reg.mpOrderId = String(ordem.id); reg.mpPaymentId = String(pag.id || ordem.id);
+          pedido.qrCodeBase64 = pm.qr_code_base64 || null; pedido.pixCopiaCola = pm.qr_code;
+          pedido.mpPaymentId = reg.mpPaymentId;
+        } catch (ePix) {
+          console.error('Pix transparente da loja recusado, usando Checkout Pro Pix:', ePix.message);
+          const pref = await mp.criarPreferencia({ valor: m.total, descricao, email: atleta.email,
+            transacaoId: pedido.transacaoId, notificationUrl: origem + '/api/mercadopago/webhook',
+            somentePix: true, backUrl: origem + '/atleta.html?loja=' + pedido.id });
+          reg.mpPreferenceId = String(pref.id);
+          pedido.checkoutUrl = pref.init_point || pref.sandbox_init_point || null;
+          if (!pedido.checkoutUrl) throw ePix;
+        }
+      } else {
+        const pref = await mp.criarPreferencia({ valor: m.total, descricao, email: atleta.email,
+          transacaoId: pedido.transacaoId, notificationUrl: origem + '/api/mercadopago/webhook',
+          somentePix: metodo === 'pix', backUrl: origem + '/atleta.html?loja=' + pedido.id });
+        reg.mpPreferenceId = String(pref.id);
+        pedido.checkoutUrl = pref.init_point || pref.sandbox_init_point || null;
+        if (!pedido.checkoutUrl) throw new Error('Mercado Pago não devolveu link de pagamento');
+      }
+    } catch (e) {
+      console.error('Mercado Pago recusou cobrança da loja:', e.message);
+      pedido.status = 'cancelado'; pedido.canceladoEm = new Date().toISOString();
+      pedido.motivoCancelamento = 'Não foi possível gerar a cobrança';
+      reg.status = 'Rejeitado'; reg.erro = String(e.message || e);
+      await LOJA.salvarDocLoja(doc); await A.salvar(db);
+      return res.status(502).json({ erro: 'Não foi possível gerar a cobrança no Mercado Pago. Tente novamente ou fale com a equipe.' });
+    }
+    reg.checkoutUrl = pedido.checkoutUrl || null;
+    await LOJA.salvarDocLoja(doc); await A.salvar(db);
+    return res.status(201).json({ ok: true, pedido: LOJA.pedidoPublico(pedido) });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
+const loja_adm = async (req, res) => {
+  try {
+    if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    const doc = await LOJA.docLoja();
+    const resposta = () => ({ ok: true,
+      produtos: doc.produtos.map(p => ({ ...LOJA.produtoPublico(doc, p),
+        variacoes: (p.variacoes || []).map(v => ({ nome: v.nome, estoque: v.estoque,
+          reservado: LOJA.reservado(doc, p.id, v.nome),
+          disponivel: LOJA.disponivel(doc, p, v.nome) })) })),
+      pedidos: doc.pedidos.slice()
+        .sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))) });
+    if (req.method === 'GET') return res.json(resposta());
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    if (d.acao === 'produto-criar') {
+      const v = LOJA.validarProduto(d);
+      if (v.erro) return res.status(400).json({ erro: v.erro });
+      if (doc.produtos.length >= 200) return res.status(400).json({ erro: 'Limite de produtos atingido.' });
+      const novo = { id: LOJA.novoId(), ...v.dados,
+        criadoEm: new Date().toISOString(), atualizadoEm: new Date().toISOString() };
+      doc.produtos.push(novo);
+      await LOJA.salvarDocLoja(doc);
+      return res.status(201).json({ ok: true, produto: novo, ...resposta() });
+    }
+    if (String(d.acao || '').startsWith('produto-')) {
+      const p = doc.produtos.find(x => x.id === String(d.produtoId || ''));
+      if (!p) return res.status(404).json({ erro: 'Produto não encontrado.' });
+      if (d.acao === 'produto-editar') {
+        const v = LOJA.validarProduto(d);
+        if (v.erro) return res.status(400).json({ erro: v.erro });
+        Object.assign(p, v.dados);
+      } else if (d.acao === 'produto-ativar') p.ativo = true;
+      else if (d.acao === 'produto-desativar') p.ativo = false;
+      else if (d.acao === 'produto-remover') {
+        doc.produtos = doc.produtos.filter(x => x.id !== p.id);
+        await LOJA.salvarDocLoja(doc);
+        return res.json({ ok: true, removido: p.id, ...resposta() });
+      } else return res.status(400).json({ erro: 'Ação inválida.' });
+      p.atualizadoEm = new Date().toISOString();
+      await LOJA.salvarDocLoja(doc);
+      return res.json({ ok: true, produto: p, ...resposta() });
+    }
+    if (d.acao === 'pedido-status') {
+      const pedido = doc.pedidos.find(p => p.id === String(d.pedidoId || ''));
+      if (!pedido) return res.status(404).json({ erro: 'Pedido não encontrado.' });
+      if (d.status === 'entregue') {
+        if (pedido.status !== 'pago')
+          return res.status(409).json({ erro: 'Só pedido pago pode ser marcado como entregue.' });
+        pedido.status = 'entregue'; pedido.entregueEm = new Date().toISOString();
+      } else if (d.status === 'cancelado') {
+        if (pedido.status !== 'aguardando')
+          return res.status(409).json({ erro: 'Só pedido aguardando pagamento pode ser cancelado aqui. Pedido pago: trate o reembolso no Mercado Pago.' });
+        pedido.status = 'cancelado'; pedido.canceladoEm = new Date().toISOString();
+        pedido.motivoCancelamento = 'Cancelado pela equipe';
+      } else return res.status(400).json({ erro: 'Status inválido. "Pago" só muda pela confirmação do Mercado Pago.' });
+      pedido.atualizadoEm = new Date().toISOString();
+      await LOJA.salvarDocLoja(doc);
+      return res.json({ ok: true, pedido, ...resposta() });
+    }
+    return res.status(400).json({ erro: 'Ação inválida.' });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
 module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
   'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
   'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
@@ -1302,5 +1500,6 @@ module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me':
   'percursos': percursos, 'percursos-adm': percursos_adm,
   'mural': mural, 'mural-adm': mural_adm,
   'ranking': ranking, 'ranking-adm': ranking_adm,
+  'loja': loja, 'loja-adm': loja_adm,
   'strava': strava, 'strava-callback': strava_callback,
   'resultados': RES.resultados, 'resultados-adm': RES.resultados_adm };

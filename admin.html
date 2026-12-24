@@ -493,6 +493,86 @@ function percNovo(){
 }
 
 
+
+// ---- Loja da Equipe (ADM: produtos, estoque e pedidos) ----
+let LOJAADM={produtos:[],pedidos:[],editando:null};
+const LOJA_STATUS={aguardando:"⏳ Aguardando pagamento",pago:"✅ Pago",entregue:"📦 Entregue",cancelado:"❌ Cancelado"};
+async function lojaAdmApi(body){
+ const r=await fetch("/api/atleta/loja-adm",body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+ const j=await r.json().catch(()=>({}));return{ok:r.ok,j};
+}
+async function lojaAdmCarregar(){
+ const box=$("#lojaAdmLista");if(!box)return;
+ if(!ONLINE){box.innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para gerenciar a loja.");return}
+ const{ok,j}=await lojaAdmApi(null);
+ if(!ok){box.innerHTML=vazio("Não consegui carregar a loja. Recarregue a página logado.");return}
+ LOJAADM.produtos=j.produtos||[];LOJAADM.pedidos=j.pedidos||[];lojaAdmRender();
+}
+function lojaAdmRender(){
+ const box=$("#lojaAdmLista");if(!box)return;
+ const produtos=LOJAADM.produtos.length?LOJAADM.produtos.map(p=>{
+  const fotoSegura=/^https?:\/\//i.test(p.foto||"")?p.foto:"";
+  return `<div class="chart" style="margin-bottom:16px">
+   ${fotoSegura?`<img src="${esc(fotoSegura)}" alt="${esc(p.nome)}" style="max-width:220px;border-radius:12px;margin-bottom:10px">`:""}
+   <h3 style="margin-top:0">🛍️ ${esc(p.nome)} ${p.ativo===false?'<span class="badge red">inativo</span>':'<span class="badge ok">ativo</span>'}</h3>
+   <p class="sub">${esc(p.descricao||"")}<br><strong>${brl(p.preco)}</strong><br>
+   ${p.variacoes.map(v=>esc(v.nome)+": "+(v.estoque==null?"sem controle de estoque":v.estoque+" em estoque"+(v.reservado?" · "+v.reservado+" reservado(s) aguardando pagamento":"")+" · "+v.disponivel+" disponível(is)")).join("<br>")}</p>
+   <p style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn ghost sm" type="button" onclick="lojaAdmEditar('${p.id}')">Editar</button>
+    ${p.ativo===false
+      ?`<button class="btn ghost sm" type="button" onclick="lojaAdmAcao('produto-ativar','${p.id}')">Ativar</button>`
+      :`<button class="btn ghost sm" type="button" onclick="lojaAdmAcao('produto-desativar','${p.id}')">Desativar</button>`}
+    <button class="btn ghost sm" type="button" onclick="lojaAdmAcao('produto-remover','${p.id}')">Remover</button>
+   </p></div>`;
+ }).join(""):vazio("Nenhum produto cadastrado ainda. Cadastre a camisa oficial no formulário acima. 👕");
+ const pedidos=LOJAADM.pedidos.length?LOJAADM.pedidos.map(p=>`<div class="chart" style="margin-bottom:12px">
+   <p class="sub" style="margin:0"><strong>${esc(LOJA_STATUS[p.status]||p.status)}</strong> · ${brl(p.total)} · ${esc(p.metodo||"")}
+   <br>${p.itens.map(i=>esc(i.qtd)+"x "+esc(i.nome)+" ("+esc(i.variacao)+")").join("<br>")}
+   <br>Comprador: <strong>${esc((p.comprador||{}).nome||"—")}</strong>${(p.comprador||{}).telefone?" · 📱 "+esc(p.comprador.telefone):""}${(p.comprador||{}).email?" · ✉️ "+esc(p.comprador.email):""}
+   <br>Pedido em ${esc(new Date(p.criadoEm).toLocaleString("pt-BR"))}${p.pagoEm?" · Pago em "+esc(new Date(p.pagoEm).toLocaleString("pt-BR")):""}${p.entregueEm?" · Entregue em "+esc(new Date(p.entregueEm).toLocaleString("pt-BR")):""}${p.mpPaymentId?" · Mercado Pago nº "+esc(p.mpPaymentId):""}</p>
+   <p style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0">
+    ${p.status==="pago"?`<button class="btn sm" type="button" onclick="lojaAdmPedido('${p.id}','entregue')">📦 Marcar entregue</button>`:""}
+    ${p.status==="aguardando"?`<button class="btn ghost sm" type="button" onclick="lojaAdmPedido('${p.id}','cancelado')">Cancelar pedido</button>`:""}
+   </p></div>`).join(""):vazio("Nenhum pedido ainda.");
+ box.innerHTML="<h3>Produtos</h3>"+produtos+"<h3 style=\"margin-top:24px\">Pedidos</h3>"+pedidos;
+}
+async function lojaAdmAcao(acao,produtoId){
+ if(acao==="produto-remover"&&!confirm("Remover este produto de vez? Pedidos já feitos continuam registrados. Para só esconder da loja, use Desativar."))return;
+ if(acao==="produto-desativar"&&!confirm("Desativar este produto? Ele some da loja, mas fica salvo aqui."))return;
+ const{ok,j}=await lojaAdmApi({acao,produtoId});
+ if(ok){toast("Produto atualizado ✅");lojaAdmCarregar()}else toast(j.erro||"Erro ao salvar.");
+}
+async function lojaAdmPedido(pedidoId,status){
+ if(status==="cancelado"&&!confirm("Cancelar este pedido aguardando pagamento? A reserva de estoque é liberada."))return;
+ const{ok,j}=await lojaAdmApi({acao:"pedido-status",pedidoId,status});
+ if(ok){toast(status==="entregue"?"Pedido marcado como entregue 📦":"Pedido cancelado");lojaAdmCarregar()}
+ else toast(j.erro||"Erro ao salvar.");
+}
+function lojaAdmEditar(id){
+ const p=LOJAADM.produtos.find(x=>x.id===id);if(!p)return;
+ LOJAADM.editando=id;
+ const f=$("#formProduto");if(!f)return;
+ f.elements.nome.value=p.nome;f.elements.descricao.value=p.descricao||"";
+ f.elements.preco.value=String(p.preco).replace(".",",");f.elements.foto.value=p.foto||"";
+ f.elements.variacoes.value=p.variacoes.map(v=>v.nome).join(", ");
+ const estoques=[...new Set(p.variacoes.map(v=>v.estoque))];
+ f.elements.estoque.value=estoques.length===1&&estoques[0]!=null?estoques[0]:"";
+ $("#lojaEstoqueNota").textContent=estoques.length>1?"Este produto tem estoque diferente por tamanho — ao salvar, o estoque informado vale para todos os tamanhos. Confira antes de salvar.":"";
+ f.elements.ativo.checked=p.ativo!==false;
+ $("#lojaFormTitulo").textContent="✏️ Editar produto";
+ $("#lojaBtnSalvar").textContent="Salvar alterações";
+ $("#lojaBtnNovo").style.display="";
+ window.scrollTo(0,0);
+}
+function lojaAdmNovo(){
+ LOJAADM.editando=null;
+ const f=$("#formProduto");if(f){f.reset();f.elements.ativo.checked=true}
+ $("#lojaEstoqueNota").textContent="";
+ $("#lojaFormTitulo").textContent="➕ Novo produto";
+ $("#lojaBtnSalvar").textContent="Cadastrar produto";
+ $("#lojaBtnNovo").style.display="none";
+}
+
 // ---- Mural da Equipe / Kudos (ADM: moderação) ----
 async function muralAdmApi(body){
  const r=await fetch("/api/atleta/mural-adm",body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
@@ -719,6 +799,7 @@ const MENUS=[
  ["treinoes","Treinões da Equipe","Treinões gratuitos com confirmação de presença e lista de espera","👥"],
  ["percursos","Percursos da Equipe","Rotas favoritas de treino visíveis na Área do Atleta","🗺️"],
  ["mural","Mural da Equipe","Kudos: treinos e conquistas compartilhados pelos atletas","👏"],
+ ["loja","Loja da Equipe","Camisa e produtos com Pix/cartão, estoque e pedidos","🛍️"],
  ["ranking","Ranking Anual","Pontos do ano por prova, desafio e treinão, com pódio da equipe","🏅"],
  ["financeiro","Financeiro","Recebido, pendente e relação de pagamentos","R$"],
  ["mercadopago","Pagamentos","Mercado Pago: Pix/cartão, aprovados, pendentes, rejeitados","▣"],
@@ -732,7 +813,7 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
 let tela="dashboard",editando=null;
 $("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
 $("#collapse").onclick=()=>$("#side").classList.toggle("mini");
@@ -1298,6 +1379,47 @@ percursos(){
    :{acao:"criar",...dados});
   if(ok){toast(PERC.editando?"Percurso atualizado ✅":"Percurso cadastrado 🗺️");percNovo();percCarregar()}
   else $("#percErro").textContent=j.erro||"Erro ao salvar o percurso.";
+ };
+},
+
+loja(){
+ $("#view").innerHTML=`
+ <div class="chart" style="max-width:720px;margin-bottom:18px">
+  <h3 id="lojaFormTitulo">➕ Novo produto</h3>
+  <p class="sub">Camisa e produtos da equipe na <strong>🛍️ Loja da Equipe</strong> da Área do Atleta. O atleta paga no <strong>Pix ou cartão pelo Mercado Pago</strong>; o pedido só vira <strong>pago</strong> com a confirmação do Mercado Pago, e o <strong>estoque baixa só depois do pagamento</strong>. Pedido aguardando reserva a quantidade por 24h. Produto <strong>inativo</strong> fica salvo aqui, mas some da loja. Entrega combinada com o atleta (sem frete).</p>
+  ${ONLINE?"":'<p class="sub"><strong>Abra o painel pelo endereço da Vercel, logado</strong>, para gerenciar a loja.</p>'}
+  <form id="formProduto">
+   <label>Nome do produto<input name="nome" required maxlength="120" placeholder="Ex.: Camisa oficial Nature's Prime Run 2027"></label>
+   <label>Descrição (opcional)<input name="descricao" maxlength="1000" placeholder="Ex.: Tecido leve, logo da equipe. Retirada combinada com a equipe."></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:160px">Preço (R$)<input name="preco" required inputmode="decimal" placeholder="Ex.: 79,90"></label>
+    <label style="flex:1;min-width:200px">Tamanhos/variações<input name="variacoes" maxlength="300" placeholder="Ex.: P, M, G, GG, XG (vazio = Único)"></label>
+    <label style="flex:1;min-width:160px">Estoque por tamanho<input name="estoque" type="number" min="0" step="1" placeholder="Vazio = sem controle"></label>
+   </div>
+   <p class="sub" id="lojaEstoqueNota"></p>
+   <label>Link da foto (opcional)<input name="foto" type="url" maxlength="500" placeholder="https://…"></label>
+   <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin:12px 0">
+    <input type="checkbox" name="ativo" checked style="width:auto"> Produto ativo (visível na loja)</label>
+   <p class="erro" id="lojaErro" style="color:#C0392B;min-height:20px"></p>
+   <p style="display:flex;gap:10px;flex-wrap:wrap">
+    <button class="btn" type="submit" id="lojaBtnSalvar">Cadastrar produto</button>
+    <button class="btn ghost" type="button" id="lojaBtnNovo" style="display:none" onclick="lojaAdmNovo()">Cancelar edição</button>
+   </p>
+  </form>
+ </div>
+ <div id="lojaAdmLista"><p class="sub">Carregando loja…</p></div>`;
+ lojaAdmCarregar();
+ $("#formProduto").onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(e.target);
+  const dados={nome:f.get("nome"),descricao:f.get("descricao"),preco:f.get("preco"),
+   variacoes:f.get("variacoes"),estoque:f.get("estoque")===""?null:+f.get("estoque"),
+   foto:f.get("foto"),ativo:f.get("ativo")==="on"};
+  const{ok,j}=await lojaAdmApi(LOJAADM.editando
+   ?{acao:"produto-editar",produtoId:LOJAADM.editando,...dados}
+   :{acao:"produto-criar",...dados});
+  if(ok){toast(LOJAADM.editando?"Produto atualizado ✅":"Produto cadastrado 🛍️");lojaAdmNovo();lojaAdmCarregar()}
+  else $("#lojaErro").textContent=j.erro||"Erro ao salvar o produto.";
  };
 },
 
