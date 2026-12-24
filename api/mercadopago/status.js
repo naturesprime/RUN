@@ -1,6 +1,7 @@
 // GET /api/mercadopago/status?transacao=<id> — atleta consulta a situação.
 // Consulta a API do MP e sincroniza; retorno de página de sucesso NUNCA aprova.
-const { ler } = require('../_store');
+const { ler, salvar } = require('../_store');
+const C = require('../_checkin');
 const mp = require('../_mp');
 module.exports = async (req, res) => {
   try {
@@ -20,7 +21,17 @@ module.exports = async (req, res) => {
       var insc = (db.inscricoes || []).find(i => i.id === reg.inscricaoId);
       var evento = (db.eventos || []).find(e => e.id === reg.eventoId);
     }
-    return res.json({ ok: true, transacaoId: reg.id, numero: insc && insc.numero,
+    // Inscrição confirmada: garante o código de check-in e devolve o QR
+    // para a tela de confirmação (kit/presença). Sem dados pessoais no QR.
+    let checkin = null;
+    if (insc && C.confirmada(insc)) {
+      const dbAtual = (typeof db2 !== 'undefined' && db2) ? db2 : db;
+      if (C.garantirCodigo(dbAtual, insc)) await salvar(dbAtual);
+      checkin = { codigo: insc.checkinCodigo, qrSvg: await C.qrSvg(insc.checkinCodigo),
+        nome: insc.nome, distancia: insc.distancia || '', camiseta: insc.camiseta || '',
+        kitRetiradoEm: insc.kitRetiradoEm || null, presencaEm: insc.presencaEm || null };
+    }
+    return res.json({ ok: true, checkin, transacaoId: reg.id, numero: insc && insc.numero,
       evento: evento && evento.nome, valor: reg.valor, metodo: reg.metodo,
       status: reg.status, statusMp: reg.statusMp || null, expiraEm: reg.expiraEm || null,
       confirmadoEm: reg.confirmadoEm || null });

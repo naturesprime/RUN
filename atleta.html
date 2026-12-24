@@ -193,6 +193,24 @@ function badgePagamento(p){
  if(p==="Rejeitado"||p==="Cancelado")return '<span class="badge red">'+esc(p)+'</span>';
  return '<span class="badge">'+esc(p||"Pendente")+'</span>';
 }
+function blocoCheckin(i){
+ if(!i.checkinCodigo)return "";
+ const st=(i.kitRetiradoEm?"🎽 Kit retirado em "+dataHora(i.kitRetiradoEm):"🎽 Kit ainda não retirado")
+  +" · "+(i.presencaEm?"✅ Presença marcada em "+dataHora(i.presencaEm):"Presença ainda não marcada");
+ return '<div style="text-align:center;margin-top:12px;border-top:1px dashed var(--line);padding-top:12px">'
+  +'<strong>QR de check-in</strong><div class="sub" style="font-size:13px">Mostre na retirada do kit e na tenda da equipe.</div>'
+  +(i.checkinQrSvg?'<div class="qr">'+i.checkinQrSvg+"</div>":"")
+  +'<div style="font-weight:800;letter-spacing:1px;margin-top:8px">'+esc(i.checkinCodigo)+"</div>"
+  +'<div class="sub" style="font-size:13px;margin-top:4px">'+st+"</div>"
+  +(i.checkinQrSvg?'<p style="margin:10px 0 0"><button class="btn ghost sm" type="button" onclick="baixarQr(this)" data-codigo="'+esc(i.checkinCodigo)+'">Baixar QR</button></p>':"")
+  +"</div>";
+}
+function baixarQr(btn){
+ const svg=btn.closest(".item").querySelector(".qr svg");if(!svg)return;
+ const blob=new Blob([new XMLSerializer().serializeToString(svg)],{type:"image/svg+xml"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download="checkin-"+btn.dataset.codigo+".svg";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
 function itemInscricao(i){
  return '<div class="item"><h3>'+esc(i.evento)+'</h3><div class="meta">'
   +'📅 '+dataBR(i.dataEvento)+(i.horario?" às "+esc(i.horario):"")
@@ -202,7 +220,7 @@ function itemInscricao(i){
   +(i.camiseta?" · Camiseta "+esc(i.camiseta):"")+"<br>"
   +"Valor "+brl(i.valor)+" · Situação: "+esc(i.status)+" · Pagamento: "+badgePagamento(i.pagamento)
   +(i.kitRetirada?"<br>🎽 Kit/retirada: "+esc(i.kitRetirada):"")
-  +"</div></div>";
+  +"</div>"+blocoCheckin(i)+"</div>";
 }
 async function carregarInicio(){
  const j=await api("/api/atleta/me");atleta=j.atleta;

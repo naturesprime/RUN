@@ -97,6 +97,7 @@ async function sincronizarPagamento(pagamentoMp) {
     }
     insc.transacaoId = reg.id; insc.mpPaymentId = reg.mpPaymentId;
     insc.formaPagamento = reg.metodo; insc.comprovante = 'Mercado Pago #' + reg.mpPaymentId;
+    if (insc.pagamento === 'Confirmado') require('./_checkin').garantirCodigo(db, insc);
   }
   await salvar(db);
   // Patrocínio: proposta só vira "paga" aqui, com pagamento consultado na API

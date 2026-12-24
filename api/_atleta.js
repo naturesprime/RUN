@@ -172,6 +172,8 @@ function inscricaoResumo(db, i) {
     valor: i.valor, status: i.status, pagamento: i.pagamento,
     formaPagamento: i.formaPagamento || '', kitRetirada: ev.kits || '',
     criadoEm: i.criadoEm || null,
+    checkinCodigo: i.pagamento === 'Confirmado' && i.status !== 'Cancelada' ? (i.checkinCodigo || null) : null,
+    kitRetiradoEm: i.kitRetiradoEm || null, presencaEm: i.presencaEm || null,
     canceladoEm: i.canceladoEm || null, motivoCancelamento: i.motivoCancelamento || ''
   };
 }

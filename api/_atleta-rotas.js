@@ -4,6 +4,21 @@ const crypto = require('crypto');
 const A = require('./_atleta');
 const { autenticado } = require('./_auth');
 const emailSvc = require('./_email');
+const C = require('./_checkin');
+// Garante código de check-in das inscrições confirmadas do atleta e
+// anexa o QR (SVG) ao resumo. Salva só se gerou algum código novo.
+async function comCheckin(db, lista) {
+  let gerou = false;
+  for (const i of lista) if (C.garantirCodigo(db, i)) gerou = true;
+  if (gerou) await A.salvar(db);
+  const resumos = [];
+  for (const i of lista) {
+    const r = A.inscricaoResumo(db, i);
+    r.checkinQrSvg = r.checkinCodigo ? await C.qrSvg(r.checkinCodigo) : null;
+    resumos.push(r);
+  }
+  return resumos;
+}
 const VERSAO_DOCUMENTOS = '2026-12-23';
 
 const cadastro = async (req, res) => {
@@ -94,8 +109,7 @@ const me = A.comAtleta(async (req, res, db, atleta) => {
   if (A.temIdInjetado(req, null)) return res.status(400).json({ erro: 'Requisição inválida.' });
   const inscricoes = A.inscricoesDoAtleta(db, atleta);
   const hoje = new Date().toISOString().slice(0, 10);
-  const proximas = inscricoes
-    .map(i => A.inscricaoResumo(db, i))
+  const proximas = (await comCheckin(db, inscricoes))
     .filter(i => i.status !== 'Cancelada' && (!i.dataEvento || i.dataEvento >= hoje))
     .sort((a, b) => String(a.dataEvento).localeCompare(String(b.dataEvento)));
   return res.json({
@@ -147,8 +161,7 @@ const inscricoes = A.comAtleta(async (req, res, db, atleta) => {
   if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Você só pode ver as próprias inscrições.' });
   const historico = new URL(req.url, 'https://x').searchParams.get('historico') === '1';
   const hoje = new Date().toISOString().slice(0, 10);
-  const lista = A.inscricoesDoAtleta(db, atleta)
-    .map(i => A.inscricaoResumo(db, i))
+  const lista = (await comCheckin(db, A.inscricoesDoAtleta(db, atleta)))
     .filter(i => historico ? (i.dataEvento && i.dataEvento < hoje) : true)
     .sort((a, b) => String(b.dataEvento).localeCompare(String(a.dataEvento)));
   return res.json({ ok: true, inscricoes: lista });

@@ -3,7 +3,7 @@ const ORIGENS=['https://naturesprime.github.io','https://natures-prime-run.verce
 function headers(res){
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy','camera=(self), microphone=(), geolocation=()');
   res.setHeader('Content-Security-Policy',"frame-ancestors 'self'; object-src 'none'; base-uri 'self'");
   res.setHeader('Cache-Control','private, no-store');
 }

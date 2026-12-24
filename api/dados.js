@@ -44,6 +44,15 @@ module.exports = async (req, res) => {
         // Preserva pagamentos/inscrições do servidor que o painel ainda não viu
         // (ex.: inscrição paga via Mercado Pago enquanto o ADM estava aberto).
         const atual = await ler();
+        // Check-in (código/kit/presença) é gravado pelo servidor na leitura
+        // do QR: painel aberto antes disso não pode apagar essas marcações.
+        const atualPorId = new Map((atual.inscricoes || []).map(i => [i.id, i]));
+        for (const i of novo.inscricoes || []) {
+          const a = atualPorId.get(i.id); if (!a) continue;
+          if (a.checkinCodigo && !i.checkinCodigo) i.checkinCodigo = a.checkinCodigo;
+          if (a.kitRetiradoEm && !i.kitRetiradoEm) i.kitRetiradoEm = a.kitRetiradoEm;
+          if (a.presencaEm && !i.presencaEm) i.presencaEm = a.presencaEm;
+        }
         const idsNovo = new Set((novo.inscricoes || []).map(i => i.id));
         const extras = (atual.inscricoes || []).filter(i => !idsNovo.has(i.id));
         novo.inscricoes = [...(novo.inscricoes || []), ...extras];
