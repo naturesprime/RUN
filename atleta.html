@@ -388,7 +388,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <div class="card tela oculto" id="tela-evolucao">
      <h2>📈 Minha Evolução</h2>
      <p class="sub nao-imprimir">Registre seus tempos de prova e veja seu progresso, seus recordes pessoais (RP) e a previsão para outras distâncias.</p>
-     <div class="aviso nao-imprimir">ℹ️ <strong>Registro pessoal:</strong> os tempos ficam salvos <strong>neste aparelho</strong> (não vão para o servidor) e são os que você mesmo informa. Os resultados oficiais do Circuito Anapolino ainda não são ligados automaticamente à sua conta — você pode registrar aqui o tempo que fez em cada etapa.</div>
+     <div class="aviso nao-imprimir">ℹ️ <strong>Dois tipos de tempo aqui:</strong> <span class="badge ok">🏅 Oficial</span> é o resultado importado pela organização e ligado à sua conta (você não precisa digitar nem consegue editar). Os demais são <strong>registro pessoal</strong> salvo <strong>neste aparelho</strong>, informados por você.</div>
      <div class="nao-imprimir">
       <label>Usar uma inscrição passada sua (opcional — preenche prova, data e distância)
        <select id="evoInscricao"><option value="">— escolher —</option></select></label>
@@ -605,6 +605,10 @@ function itemInscricao(i){
   +(i.camiseta?" · Camiseta "+esc(i.camiseta):"")+"<br>"
   +"Valor "+brl(i.valor)+" · Situação: "+esc(i.status)+" · Pagamento: "+badgePagamento(i.pagamento)
   +(i.kitRetirada?"<br>🎽 Kit/retirada: "+esc(i.kitRetirada):"")
+  +(i.resultadoOficial?'<br>🏅 <strong>Resultado oficial: '+esc(i.resultadoOficial.tempo)+"</strong> · "
+    +esc(String(i.resultadoOficial.distanciaKm).replace(".",","))+" km"
+    +(i.resultadoOficial.posicaoGeral?" · "+i.resultadoOficial.posicaoGeral+"º geral":"")
+    +(i.resultadoOficial.posicaoCategoria?" · "+i.resultadoOficial.posicaoCategoria+"º categoria":""):"")
   +"</div>"+blocoCheckin(i)+"</div>";
 }
 async function carregarInicio(){
@@ -628,8 +632,24 @@ async function carregarLista(tela){
  if(tela==="inscricoes"||tela==="historico"){
   const j=await api("/api/atleta/inscricoes"+(tela==="historico"?"?historico=1":""));
   const box=tela==="historico"?$("#listaHistorico"):$("#listaInscricoes");
-  box.innerHTML=j.inscricoes.length?j.inscricoes.map(itemInscricao).join("")
-   :(tela==="historico"?"Nenhuma corrida realizada ainda.":"Você ainda não tem inscrições. <a href='/inscricao.html'>Inscrever-se</a>");
+  let oficiaisHtml="";
+  if(tela==="historico"){
+   try{
+    const ro=await api("/api/atleta/resultados");
+    const oficiais=ro.resultados||[];
+    if(oficiais.length)oficiaisHtml="<h3 style='margin:4px 0 10px'>🏅 Meus resultados oficiais</h3>"
+     +oficiais.map(r=>'<div class="item"><h3>'+esc(r.prova)+' <span class="badge ok">🏅 Oficial</span></h3><div class="meta">'
+      +"📅 "+dataBR(r.data)+" · "+esc(String(r.distanciaKm).replace(".",","))+" km · <strong>"+esc(r.tempo)+"</strong>"
+      +(r.paceSegKm?" · "+fmtPace(r.paceSegKm):"")
+      +(r.posicaoGeral?" · "+r.posicaoGeral+"º geral":"")
+      +(r.posicaoCategoria?" · "+r.posicaoCategoria+"º categoria":"")
+      +(r.categoria?"<br>"+esc(r.categoria):"")
+      +(r.fonte?"<br>Fonte: "+esc(r.fonte):"")+"</div></div>").join("")
+     +"<h3 style='margin:20px 0 10px'>Inscrições realizadas</h3>";
+   }catch(e){}
+  }
+  box.innerHTML=oficiaisHtml+(j.inscricoes.length?j.inscricoes.map(itemInscricao).join("")
+   :(tela==="historico"?(oficiaisHtml?"":"Nenhuma corrida realizada ainda."):"Você ainda não tem inscrições. <a href='/inscricao.html'>Inscrever-se</a>"));
  }
  if(tela==="pagamentos"){
   const j=await api("/api/atleta/pagamentos");
@@ -1403,13 +1423,14 @@ function evoResumoTexto(regs){
  return linhas.join("\n");
 }
 // EVOLUCAO-FIM
-let evoRegs=[];
+let evoRegs=[],evoOficiais=[];
+function evoTodos(){const chave=r=>String(r.data)+'|'+Math.round(r.distKm*10)+'|'+Math.round(r.tempoSeg);const vistos=new Set(evoOficiais.map(chave));return evoOficiais.concat(evoRegs.filter(r=>!vistos.has(chave(r))))}
 try{evoRegs=JSON.parse(localStorage.getItem("npr-minha-evolucao")||"[]");if(!Array.isArray(evoRegs))evoRegs=[]}catch(e){evoRegs=[]}
 function salvarEvolucao(){try{localStorage.setItem("npr-minha-evolucao",JSON.stringify(evoRegs))}catch(e){}}
 function renderizarEvolucao(){
- const box=$("#evoResultado"),ord=evoOrdenar(evoRegs);
+ const box=$("#evoResultado"),ord=evoOrdenar(evoTodos());
  if(!ord.length){
-  box.innerHTML='<p class="sub" style="margin-top:16px">Nenhum tempo registrado ainda. Registre sua primeira prova acima — por exemplo, seu tempo na última etapa do Circuito. 🏃</p>';
+  box.innerHTML='<p class="sub" style="margin-top:16px">Nenhum tempo registrado ainda. Quando a organização importar seu resultado oficial, ele aparece aqui automaticamente. 🏅<br> Registre sua primeira prova acima — por exemplo, seu tempo na última etapa do Circuito. 🏃</p>';
   return;
  }
  const recordes=evoRecordes(ord),prev=evoPrevisoes(ord);
@@ -1425,14 +1446,17 @@ function renderizarEvolucao(){
   +prev.alvos.map(a=>"<tr><td>"+evoRotuloDist(a.distKm)+"</td><td>~"+fmtTempo(a.tempoSeg)+"</td></tr>").join("")+"</table>";
  html+='<h3 style="margin:22px 0 10px">🗂️ Todos os registros ('+ord.length+")</h3>"
   +ord.slice().reverse().map(r=>'<div class="item evo-item"><div class="info"><h3>'+esc(r.prova||"Prova")
+    +(r.oficial?' <span class="badge ok">🏅 Oficial</span>':"")
     +(idsRp.has(r.id)?' <span class="badge ok">RP</span>':"")+'</h3><div class="meta">'
     +esc(String(r.data||"").split("-").reverse().join("/"))+" · "+evoRotuloDist(r.distKm)+" · <strong>"+fmtTempo(r.tempoSeg)+"</strong> · "+fmtPace(evoPace(r))
-    +'</div></div><button class="btn ghost sm nao-imprimir" type="button" data-apagar-evo="'+esc(r.id)+'">🗑️ Apagar</button></div>').join("");
+    +(r.posicaoGeral?" · "+r.posicaoGeral+"º geral":"")
+    +'</div></div>'+(r.oficial?'<span class="sub nao-imprimir" style="font-size:12px">importado pela organização</span>'
+      :'<button class="btn ghost sm nao-imprimir" type="button" data-apagar-evo="'+esc(r.id)+'">🗑️ Apagar</button>')+'</div>').join("");
  box.innerHTML=html;
 }
 $("#evoResultado").addEventListener("click",e=>{
  const bc=e.target.closest("button[data-cert-rp]");
- if(bc){const r=evoRegs.find(x=>x.id===bc.dataset.certRp);
+ if(bc){const r=evoTodos().find(x=>x.id===bc.dataset.certRp);
   if(r)gerarCertificado({titulo:"Recorde Pessoal (RP)",conquista:"Novo recorde pessoal nos "+evoRotuloDist(r.distKm),
    detalhes:[fmtTempo(r.tempoSeg)+" · "+fmtPace(evoPace(r)),r.prova||"Prova registrada"],data:r.data,
    arquivo:"certificado-rp-"+evoRotuloDist(r.distKm).replace(/[^0-9]/g,"")+"km"});
@@ -1460,7 +1484,7 @@ $("#btnAdicionarTempo").onclick=()=>{
  $("#evoH").value=0;$("#evoM").value=0;$("#evoS").value=0;
 };
 $("#btnBaixarEvolucao").onclick=()=>{
- const blob=new Blob([evoResumoTexto(evoRegs)],{type:"text/plain;charset=utf-8"});
+ const blob=new Blob([evoResumoTexto(evoTodos())],{type:"text/plain;charset=utf-8"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
  a.download="minha-evolucao-natures-prime-run.txt";a.click();URL.revokeObjectURL(a.href);
 };
@@ -1470,6 +1494,11 @@ let evoInscricoesCarregadas=false;
 async function carregarInscricoesEvolucao(){
  if(evoInscricoesCarregadas)return;evoInscricoesCarregadas=true;
  try{
+  try{const ro=await api("/api/atleta/resultados");
+   evoOficiais=(ro.resultados||[]).map(r=>({id:"oficial:"+r.id,prova:r.prova,data:r.data,
+    distKm:r.distanciaKm,tempoSeg:r.tempoSeg,oficial:true,posicaoGeral:r.posicaoGeral}));
+   renderizarEvolucao();
+  }catch(e){}
   const j=await api("/api/atleta/inscricoes?historico=1");
   const sel=$("#evoInscricao");
   (j.inscricoes||[]).forEach((i,idx)=>{
@@ -2102,22 +2131,25 @@ async function carregarRetrospectiva(){
  const box=$("#retroConteudo");
  if(!retroDados){
   box.innerHTML="Carregando…";
-  const [treinosJ,desafioJ,treinoesJ,inscricoesJ]=await Promise.all([
+  const [treinosJ,desafioJ,treinoesJ,inscricoesJ,resultadosJ]=await Promise.all([
    api("/api/atleta/treinos").catch(()=>null),
    api("/api/atleta/desafio").catch(()=>null),
    api("/api/atleta/treinoes").catch(()=>null),
-   api("/api/atleta/inscricoes?historico=1").catch(()=>null)
+   api("/api/atleta/inscricoes?historico=1").catch(()=>null),
+   api("/api/atleta/resultados").catch(()=>null)
   ]);
   retroDados={
    treinos:(treinosJ&&treinosJ.registros)||[],
    desafio:desafioJ,
    treinoes:(treinoesJ&&treinoesJ.treinoes)||[],
-   inscricoes:(inscricoesJ&&inscricoesJ.inscricoes)||[]
+   inscricoes:(inscricoesJ&&inscricoesJ.inscricoes)||[],
+   oficiais:((resultadosJ&&resultadosJ.resultados)||[]).map(r=>({id:"oficial:"+r.id,prova:r.prova,data:r.data,distKm:r.distanciaKm,tempoSeg:r.tempoSeg,oficial:true}))
   };
   const anoAtual=new Date().getFullYear();
   const anos=new Set([anoAtual]);
   retroDados.treinos.forEach(t=>{const a=retroAnoDe(t.data);if(a)anos.add(a)});
   evoRegs.forEach(r=>{const a=retroAnoDe(r.data);if(a)anos.add(a)});
+  retroDados.oficiais.forEach(r=>{const a=retroAnoDe(r.data);if(a)anos.add(a)});
   const sel=$("#retroAno");
   sel.innerHTML=[...anos].sort((a,b)=>b-a).map(a=>'<option value="'+a+'">'+a+"</option>").join("");
   sel.value=String(anoAtual);
@@ -2131,9 +2163,14 @@ function renderizarRetrospectiva(){
  const extras={
   presencasTreinao:retroDados.treinoes.filter(t=>t.presencaMarcada&&retroAnoDe(t.dataHora)===ano).length,
   inscricoes:retroDados.inscricoes.filter(i=>retroAnoDe(i.dataEvento)===ano).length,
-  desafioCompleto:!!(d&&d.desafio&&d.completo&&d.participo&&retroAnoDe(d.desafio.mes)===ano)
+  desafioCompleto:!!(d&&d.desafio&&d.completo&&d.participo&&retroAnoDe(d.desafio.mes)===ano),
+  resultadosOficiais:retroDados.oficiais.filter(x=>retroAnoDe(x.data)===ano).length
  };
- const r=retroCalcular(ano,retroDados.treinos,evoRegs,extras);
+ const chaveEvo=x=>String(x.data)+"|"+Math.round(x.distKm*10)+"|"+Math.round(x.tempoSeg);
+ const vistosOficiais=new Set(retroDados.oficiais.map(chaveEvo));
+ const evoComOficiais=retroDados.oficiais.concat(evoRegs.filter(x=>!vistosOficiais.has(chaveEvo(x))));
+ const r=retroCalcular(ano,retroDados.treinos,evoComOficiais,extras);
+ r.resultadosOficiais=extras.resultadosOficiais;
  retroAtual=r;
  if(r.vazio){
   box.innerHTML='<div class="aviso">🌱 Ainda não há treinos registrados em <strong>'+ano+'</strong>. Registre seus treinos em <strong>📓 Meus Treinos</strong> e seus tempos em <strong>📈 Minha Evolução</strong> — sua retrospectiva nasce daí!</div>'
@@ -2153,12 +2190,13 @@ function renderizarRetrospectiva(){
   +'<div class="stat"><b>'+r.mesesAtivos+'/12</b><span>meses ativos</span></div>'
   +(r.presencasTreinao?'<div class="stat"><b>'+r.presencasTreinao+'</b><span>treinão(ões) com a equipe</span></div>':"")
   +(r.inscricoes?'<div class="stat"><b>'+r.inscricoes+'</b><span>inscrição(ões) em provas</span></div>':"")
+  +(r.resultadosOficiais?'<div class="stat"><b>🏅 '+r.resultadosOficiais+'</b><span>resultado(s) oficial(is)</span></div>':"")
   +"</div>";
  if(r.kmTotal>0)html+='<h3 style="margin:22px 0 10px">📊 Km por mês</h3>'+retroGraficoSvg(r);
  if(r.recordes.length)html+='<h3 style="margin:22px 0 10px">🏆 Recordes pessoais do ano</h3><div class="stats">'
   +r.recordes.map(x=>'<div class="stat"><b>'+fmtTempo(x.tempoSeg)+'</b><span>'+evoRotuloDist(x.distKm)+" · "+fmtPace(evoPace(x))+"<br>"+esc(x.prova||"")+"</span></div>").join("")+"</div>";
  html+='<p style="margin-top:20px"><button class="btn" type="button" id="btnRetroImagem" style="width:100%">🎉 Gerar imagem da retrospectiva</button></p>'
-  +'<p class="sub" style="font-size:13px">Números a partir dos registros que você fez aqui (treinos e tempos informados por você) — não são resultados oficiais de prova.</p>';
+  +'<p class="sub" style="font-size:13px">Números a partir dos seus registros aqui e dos resultados oficiais importados pela organização (🏅).</p>';
  box.innerHTML=html;
  const b=$("#btnRetroImagem");if(b)b.onclick=gerarImagemRetrospectiva;
 }

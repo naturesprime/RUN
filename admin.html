@@ -526,6 +526,146 @@ async function muralAdmRemover(itemId){
 }
 
 
+
+// ---- Resultados oficiais importados (ADM) ----
+let RESADM={prova:null,texto:"",linhas:[]};
+const RES_STATUS={exato:["✅ Exato","ok"],ambiguo:["⚠️ Ambíguo","warn"],
+ "sem-correspondencia":["❓ Sem correspondência","warn"],duplicado:["♻️ Duplicado",""],
+ conflito:["⚠️ Conflito","warn"],"conflito-distancia":["⚠️ Distância difere","warn"],
+ invalido:["❌ Inválido","red"]};
+async function resAdmApi(body){
+ const r=await fetch("/api/atleta/resultados-adm",body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+ const j=await r.json().catch(()=>({}));return{ok:r.ok,status:r.status,j};
+}
+function resProvaDoForm(){
+ const f=$("#formResultados");if(!f)return null;
+ const fd=new FormData(f);
+ return{eventoId:fd.get("eventoId")||"",nome:fd.get("nome")||"",data:fd.get("data")||"",
+  distanciaKm:fd.get("distanciaKm")===""?"":+fd.get("distanciaKm"),fonte:fd.get("fonte")||""};
+}
+async function resPrevia(){
+ const box=$("#resPrevia");if(!box)return;
+ const prova=resProvaDoForm();
+ const texto=$("#resTexto").value;
+ if(!texto.trim()){box.innerHTML=vazio("Cole a lista de resultados ou envie um arquivo CSV/TXT/planilha.");return}
+ box.innerHTML='<p class="sub">Analisando nomes e distâncias…</p>';
+ const{ok,j}=await resAdmApi({acao:"previa",prova,texto});
+ if(!ok){box.innerHTML='<p class="sub" style="color:#C0392B">'+esc(j.erro||"Erro na prévia.")+"</p>";return}
+ RESADM={prova:j.prova,texto,linhas:j.linhas||[]};
+ const c=j.contagem||{};
+ const resumo=Object.keys(c).map(k=>esc((RES_STATUS[k]||[k])[0])+": <strong>"+c[k]+"</strong>").join(" · ");
+ box.innerHTML='<div class="chart" style="margin-top:16px"><h3>Prévia — confira antes de gravar</h3>'
+  +'<p class="sub">'+resumo+'</p>'
+  +'<p class="sub">Só <strong>nome completo exato</strong> vem pré-selecionado. Nome parecido/abreviado (ex.: “Cla”, “Brendha Lima”) <strong>nunca</strong> casa sozinho: escolha o atleta certo linha a linha, ou ignore.</p>'
+  +'<div class="tw"><table><tr><th>Status</th><th>Resultado importado</th><th>Decisão</th></tr>'
+  +RESADM.linhas.map(l=>{
+   const st=RES_STATUS[l.status]||[l.status,""];
+   const opcoes=[];
+   if(l.status==="invalido")opcoes.push('<option value="__ignorar">Ignorar (corrigir a lista)</option>');
+   else{
+    if(l.status==="ambiguo"||l.status==="sem-correspondencia")
+     opcoes.push('<option value="__ignorar" selected>— escolher atleta ou ignorar —</option>');
+    for(const cand of (l.candidatos||[])){
+     const rot=cand.nome+(cand.numero?" · nº "+cand.numero:"")+(cand.distanciaKm?" · "+String(cand.distanciaKm).replace(".",",")+" km":"")+" ("+cand.fonte+")";
+     if(l.status==="conflito"||l.status==="duplicado")
+      opcoes.push('<option value="__substituir:'+esc(cand.key)+'"'+(l.status==="conflito"&&cand.key===l.candidatoSugerido?" selected":"")+'>Substituir o já gravado → '+esc(rot)+"</option>");
+     else
+      opcoes.push('<option value="'+esc(cand.key)+'"'+(cand.key===l.candidatoSugerido?" selected":"")+">Gravar para "+esc(rot)+"</option>");
+    }
+    opcoes.push('<option value="__sem-vinculo">Gravar sem vincular a atleta</option>');
+    opcoes.push('<option value="__ignorar"'+(l.status==="duplicado"?" selected":"")+">Ignorar esta linha</option>");
+   }
+   return '<tr><td><span class="badge '+st[1]+'">'+esc(st[0])+"</span>"
+    +'<div class="sub" style="margin-top:6px;max-width:260px">'+esc(l.aviso||(l.erros||[]).join("; "))+"</div></td>"
+    +"<td><strong>"+esc(l.nome)+"</strong><br>"+esc(l.tempo||"—")+" · "
+    +esc(String(l.distanciaKm||"—").replace(".",","))+" km"
+    +(l.posicaoGeral?" · "+l.posicaoGeral+"º geral":"")
+    +(l.posicaoCategoria?" · "+l.posicaoCategoria+"º categoria":"")
+    +(l.categoria?"<br>"+esc(l.categoria):"")+"</td>"
+    +'<td><select data-res-decisao="'+l.indice+'" style="min-width:240px">'+opcoes.join("")+"</select></td></tr>";
+  }).join("")+"</table></div>"
+  +'<p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">'
+  +'<button class="btn" type="button" onclick="resConfirmar()">✅ Confirmar e gravar</button>'
+  +'<span class="sub" id="resConfirmarMsg"></span></p></div>';
+}
+async function resConfirmar(){
+ const decisoes={};
+ document.querySelectorAll("[data-res-decisao]").forEach(sel=>{
+  const v=sel.value;
+  if(v==="__ignorar")decisoes[sel.dataset.resDecisao]={acao:"ignorar"};
+  else if(v==="__sem-vinculo")decisoes[sel.dataset.resDecisao]={acao:"gravar-sem-vinculo"};
+  else if(v.startsWith("__substituir:"))
+   decisoes[sel.dataset.resDecisao]={acao:"substituir",candidatoKey:v.slice("__substituir:".length)};
+  else decisoes[sel.dataset.resDecisao]={acao:"gravar",candidatoKey:v};
+ });
+ const{ok,j}=await resAdmApi({acao:"confirmar",prova:RESADM.prova,texto:RESADM.texto,decisoes});
+ const msg=$("#resConfirmarMsg");
+ if(!ok){if(msg)msg.textContent=j.erro||"Erro ao gravar.";return}
+ toast("Resultados gravados: "+j.gravados+" novo(s), "+j.substituidos+" substituído(s), "+j.ignorados+" ignorado(s) 🏅");
+ if(msg)msg.textContent="Gravados: "+j.gravados+" · substituídos: "+j.substituidos+" · ignorados: "+j.ignorados
+  +((j.naoGravados||[]).length?" · não gravados sem escolha: "+j.naoGravados.map(x=>x.nome).join(", "):"");
+ resCarregarLista();
+}
+async function resCarregarLista(){
+ const box=$("#resLista");if(!box)return;
+ if(!ONLINE){box.innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para importar resultados.");return}
+ const{ok,j}=await resAdmApi(null);
+ if(!ok){box.innerHTML=vazio("Não consegui carregar os resultados. Recarregue a página logado.");return}
+ const lista=j.resultados||[];
+ if(!lista.length){box.innerHTML=vazio("Nenhum resultado oficial importado ainda. Cole a classificação oficial acima para começar. 🏅");return}
+ box.innerHTML='<div class="tw"><table><tr><th>Prova</th><th>Atleta</th><th>Resultado</th><th></th></tr>'
+  +lista.map(r=>"<tr><td><strong>"+esc(r.prova)+"</strong><br>"+esc(fdata(r.data))+"</td>"
+   +"<td>"+esc(r.nomeAtleta||r.nomeImportado)
+   +(r.vinculado?' <span class="badge ok">vinculado</span>':' <span class="badge warn">sem vínculo</span>')
+   +(r.nomeAtleta&&r.nomeImportado!==r.nomeAtleta?'<br><span class="sub">na lista: '+esc(r.nomeImportado)+"</span>":"")+"</td>"
+   +"<td><strong>"+esc(r.tempo)+"</strong> · "+esc(String(r.distanciaKm).replace(".",","))+" km"
+   +(r.posicaoGeral?" · "+r.posicaoGeral+"º geral":"")
+   +(r.posicaoCategoria?" · "+r.posicaoCategoria+"º categoria":"")
+   +(r.categoria?"<br>"+esc(r.categoria):"")+"</td>"
+   +'<td style="white-space:nowrap"><button class="btn ghost sm" type="button" onclick="resEditar(\''+r.id+'\')">Corrigir</button> '
+   +'<button class="btn ghost sm" type="button" onclick="resRemover(\''+r.id+'\')">Remover</button></td></tr>').join("")
+  +"</table></div>"
+  +'<p class="sub" style="margin-top:10px">Resultado <strong>sem vínculo</strong>: importe de novo a mesma linha escolhendo o atleta e “Substituir o já gravado”.</p>';
+ window._resLista=lista;
+}
+async function resEditar(id){
+ const r=(window._resLista||[]).find(x=>x.id===id);if(!r)return;
+ const tempo=prompt("Tempo oficial (ex.: 25:30 ou 1:02:10):",r.tempo);if(tempo===null)return;
+ const dist=prompt("Distância (km):",String(r.distanciaKm).replace(".",","));if(dist===null)return;
+ const pos=prompt("Posição geral (vazio = sem posição):",r.posicaoGeral||"");if(pos===null)return;
+ const{ok,j}=await resAdmApi({acao:"editar",resultadoId:id,tempo,
+  distanciaKm:parseFloat(String(dist).replace(",",".")),posicaoGeral:pos,
+  posicaoCategoria:r.posicaoCategoria||"",categoria:r.categoria||""});
+ if(ok){toast("Resultado corrigido ✅");resCarregarLista()}else toast(j.erro||"Erro ao corrigir.");
+}
+async function resRemover(id){
+ if(!confirm("Remover este resultado oficial? Ele some da Área do Atleta."))return;
+ const{ok,j}=await resAdmApi({acao:"remover",resultadoId:id});
+ if(ok){toast("Resultado removido");resCarregarLista()}else toast(j.erro||"Erro ao remover.");
+}
+async function resArquivo(input){
+ const arq=input.files&&input.files[0];if(!arq)return;
+ try{
+  if(/\.(xlsx|xls)$/i.test(arq.name)){
+   if(!window.XLSX)await new Promise((res,rej)=>{
+    const s=document.createElement("script");
+    s.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+    s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+   const wb=XLSX.read(await arq.arrayBuffer(),{type:"array"});
+   const ws=wb.Sheets[wb.SheetNames[0]];
+   $("#resTexto").value=XLSX.utils.sheet_to_csv(ws,{FS:";"});
+  }else $("#resTexto").value=await arq.text();
+  toast("Arquivo carregado — confira e toque em Gerar prévia.");
+ }catch(e){toast("Não consegui ler este arquivo. Salve a planilha como CSV e tente de novo.")}
+}
+function resIndividual(){
+ const nome=$("#resIndNome").value.trim(),tempo=$("#resIndTempo").value.trim();
+ const dist=$("#resIndDist").value.trim(),pos=$("#resIndPos").value.trim();
+ if(!nome||!tempo){toast("Informe nome e tempo do resultado individual.");return}
+ $("#resTexto").value="nome;tempo;distancia;posicao\n"+[nome,tempo,dist,pos].join(";");
+ resPrevia();
+}
+
 const MENUS=[
  ["dashboard","Visão geral","Resumo da equipe, eventos, inscrições e financeiro","◈"],
  ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
@@ -539,7 +679,7 @@ const MENUS=[
  ["financeiro","Financeiro","Recebido, pendente e relação de pagamentos","R$"],
  ["mercadopago","Pagamentos","Mercado Pago: Pix/cartão, aprovados, pendentes, rejeitados","▣"],
  ["comprovantes","Comprovantes","Comprovantes registrados nas inscrições","▤"],
- ["resultados","Resultados","Eventos finalizados e resultados publicados","★"],
+ ["resultados","Resultados","Importar resultado oficial e ligar ao atleta","🏅"],
  ["equipes","Equipes","Equipes presentes nas inscrições","⚑"],
  ["patrocinadores","Patrocinadores","Parceiros e patrocinadores da equipe","◆"],
  ["comunicacao","Comunicação","Avisos aos atletas com histórico e status de envio","✉"],
@@ -938,14 +1078,46 @@ comprovantes(){
  :vazio("Nenhum comprovante registrado ainda. Comprovantes informados nas inscrições aparecem aqui.");
 },
 resultados(){
- const fin=DB.eventos.filter(e=>statusAuto(e)==="Finalizado"||e.data<new Date().toISOString().slice(0,10));
- $("#view").innerHTML=fin.length?`<div class="grid">${fin.map(e=>`<div class="card evcard">
-  <span class="t">${esc(e.nome)}</span><span class="sub" style="margin:0">📅 ${fdata(e.data)} · 📍 ${esc(e.cidade||e.local||"—")}</span>
-  <span>${badge(statusAuto(e))}</span>
-  <span class="sub" style="margin:0">${inscritosDe(e.id).filter(i=>i.status!=="Cancelada").length} inscritos</span>
-  <span class="acoes"><button class="btn ghost sm" onclick="FILT.eventoId='${e.id}';ir('inscricoes')">Ver inscritos</button></span></div>`).join("")}</div>
-  <p class="sub">Resultados oficiais com tempos são publicados na seção Resultados do site público.</p>`
- :vazio("Nenhum evento finalizado ainda. Eventos concluídos aparecem aqui.");
+ const eventos=DB.eventos.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data)));
+ const opcoes=eventos.map(e=>'<option value="'+esc(e.id)+'" data-nome="'+esc(e.nome)+'" data-data="'+esc(e.data||"")+'">'+esc(e.nome)+(e.data?" — "+fdata(e.data):"")+"</option>").join("");
+ $("#view").innerHTML=`
+ <div class="chart" style="max-width:860px;margin-bottom:18px">
+  <h3>🏅 Importar resultado oficial</h3>
+  <p class="sub">Cole a classificação oficial (ou envie CSV/TXT/planilha). O sistema casa <strong>só nome completo exato + distância compatível</strong> com atletas inscritos/cadastrados e mostra a <strong>prévia</strong> — nome parecido ou abreviado exige sua escolha, nunca casa sozinho. Depois de confirmado, o atleta vê o tempo na Área do Atleta sem digitar nada.</p>
+  ${ONLINE?"":'<p class="sub"><strong>Abra o painel pelo endereço da Vercel, logado</strong>, para importar resultados.</p>'}
+  <form id="formResultados" onsubmit="return false">
+   <label>Evento da equipe (opcional — ajuda a casar com os inscritos)
+    <select name="eventoId" onchange="const o=this.selectedOptions[0];if(o&&o.value){this.form.nome.value=o.dataset.nome||'';this.form.data.value=o.dataset.data||''}">
+     <option value="">— prova externa / sem evento —</option>${opcoes}</select></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:2;min-width:220px">Nome da prova<input name="nome" required maxlength="140" placeholder="Ex.: 15º Circuito Anapolino — Etapa 8"></label>
+    <label style="flex:1;min-width:150px">Data<input name="data" type="date"></label>
+    <label style="flex:1;min-width:150px">Distância padrão (km)<input name="distanciaKm" type="number" min="0.1" max="500" step="0.1" placeholder="Ex.: 5"></label>
+   </div>
+   <label>Fonte (opcional)<input name="fonte" maxlength="160" placeholder="Ex.: classificação oficial Resultados Brasil"></label>
+   <label>Lista de resultados — uma linha por atleta
+    <textarea id="resTexto" rows="8" placeholder="nome;tempo;distancia;posicao&#10;Maria Silva;25:30;5;12&#10;João Souza;1:02:10;10;3"></textarea></label>
+   <p class="sub">Aceita CSV/TSV com cabeçalho (nome, tempo, distância, posição, categoria, nº de peito) ou linhas simples “Nome; tempo; distância; posição”.</p>
+   <p style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <label class="btn ghost sm" style="cursor:pointer">📄 Enviar arquivo CSV/TXT/planilha
+     <input type="file" accept=".csv,.txt,.tsv,.xlsx,.xls" style="display:none" onchange="resArquivo(this)"></label>
+    <button class="btn" type="button" onclick="resPrevia()">🔍 Gerar prévia</button>
+   </p>
+  </form>
+  <h3 style="margin-top:22px">➕ Resultado individual</h3>
+  <div style="display:flex;gap:12px;flex-wrap:wrap">
+   <label style="flex:2;min-width:200px">Nome do atleta<input id="resIndNome" maxlength="120" placeholder="Nome completo"></label>
+   <label style="flex:1;min-width:120px">Tempo<input id="resIndTempo" placeholder="Ex.: 25:30"></label>
+   <label style="flex:1;min-width:110px">Distância (km)<input id="resIndDist" type="number" min="0.1" step="0.1" placeholder="5"></label>
+   <label style="flex:1;min-width:110px">Posição<input id="resIndPos" type="number" min="1" placeholder="12"></label>
+  </div>
+  <p><button class="btn ghost" type="button" onclick="resIndividual()">Conferir e cadastrar</button></p>
+  <div id="resPrevia"></div>
+ </div>
+ <h2>Resultados oficiais gravados</h2>
+ <div id="resLista"><p class="sub">Carregando resultados…</p></div>
+ <p class="sub" style="margin-top:14px">Resultados oficiais com tempos também são publicados na seção Resultados do site público. Aqui é o vínculo com a conta de cada atleta.</p>`;
+ resCarregarLista();
 },
 equipes(){
  normalizarInscricoes();

@@ -6,6 +6,7 @@ const { autenticado } = require('./_auth');
 const emailSvc = require('./_email');
 const C = require('./_checkin');
 const ST = require('./_strava');
+const RES = require('./_resultados');
 // Garante código de check-in das inscrições confirmadas do atleta e
 // anexa o QR (SVG) ao resumo. Salva só se gerou algum código novo.
 async function comCheckin(db, lista) {
@@ -162,9 +163,13 @@ const inscricoes = A.comAtleta(async (req, res, db, atleta) => {
   if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Você só pode ver as próprias inscrições.' });
   const historico = new URL(req.url, 'https://x').searchParams.get('historico') === '1';
   const hoje = new Date().toISOString().slice(0, 10);
-  const lista = (await comCheckin(db, A.inscricoesDoAtleta(db, atleta)))
+  const minhas = A.inscricoesDoAtleta(db, atleta);
+  const lista = (await comCheckin(db, minhas))
     .filter(i => historico ? (i.dataEvento && i.dataEvento < hoje) : true)
     .sort((a, b) => String(b.dataEvento).localeCompare(String(a.dataEvento)));
+  const oficiais = RES.resultadosDoAtleta(await RES.docResultados(), atleta, minhas);
+  for (const i of lista)
+    i.resultadoOficial = oficiais.find(r => r.eventoId && r.eventoId === i.eventoId) || null;
   return res.json({ ok: true, inscricoes: lista });
 });
 
@@ -363,6 +368,7 @@ const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
     treinos: await docTreinos(atleta.id),
     strava: ST.statusPublico(await ST.docStrava(atleta.id)),
     mural: await muralDoAtleta(atleta.id),
+    resultadosOficiais: RES.resultadosDoAtleta(await RES.docResultados(), atleta, inscricoes),
     inscricoes: inscricoes.map(i => A.inscricaoResumo(db, i)),
     pagamentos: (db.pagamentos || []).filter(p => ids.has(p.inscricaoId))
       .map(p => ({ evento: A.inscricaoResumo(db, inscricoes.find(i => i.id === p.inscricaoId)).evento,
@@ -379,6 +385,7 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   if (!A.conferirSenha(String(d.senhaAtual || ''), atleta.senhaHash))
     return res.status(403).json({ erro: 'Confirme sua senha atual para excluir a conta.' });
   await A.revogarSessoesDoAtleta(atleta.id, null);
+  const idsMinhasInscricoes = new Set(A.inscricoesDoAtleta(db, atleta).map(i => i.id));
   // LGPD: anonimiza inscrições vinculadas (preserva valores/status por
   // obrigação fiscal, sem nome/CPF/e-mail/telefone).
   for (const i of (db.inscricoes || [])) {
@@ -390,6 +397,8 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   if (atleta.cardToken) await A.kv.delChave(A.chaveCartao(atleta.cardToken));
   await A.kv.delChave('atleta-email/' + A.hashToken(atleta.email).slice(0, 40));
   await A.kv.delChave('atleta-cpf/' + A.hashToken(atleta.cpf).slice(0, 40));
+  await RES.anonimizarResultadosDoAtleta(atleta.id,
+    idsMinhasInscricoes);
   await limparMuralDoAtleta(atleta.id);
   await ST.apagarDocStrava(atleta.id);
   await A.kv.delChave('treinos/' + atleta.id);
@@ -1148,4 +1157,5 @@ module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me':
   'treinoes': treinoes, 'treinoes-adm': treinoes_adm,
   'percursos': percursos, 'percursos-adm': percursos_adm,
   'mural': mural, 'mural-adm': mural_adm,
-  'strava': strava, 'strava-callback': strava_callback };
+  'strava': strava, 'strava-callback': strava_callback,
+  'resultados': RES.resultados, 'resultados-adm': RES.resultados_adm };
