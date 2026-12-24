@@ -39,6 +39,20 @@ input:disabled{opacity:.6;background:#F5F7F3}.grid{display:grid;grid-template-co
 .qr{background:#FFFFFF;border:1px solid var(--line);border-radius:14px;padding:10px;display:inline-block;margin-top:14px}.qr svg{display:block;width:200px;height:200px}
 code.copia{display:block;word-break:break-all;background:#F5F7F3;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12px;margin-top:10px;color:var(--txt)}
 .oculto{display:none!important}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.chips button{flex:1 1 64px;padding:14px 6px;border-radius:12px;border:1px solid var(--line);background:#FFFFFF;color:#3E463E;font-weight:800;font-size:15px;cursor:pointer}
+.chips button.on{background:var(--grn);border-color:var(--grn);color:#171A18}
+.modos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 18px}@media(max-width:640px){.modos{grid-template-columns:1fr}}
+.modos button{padding:16px 10px;border-radius:12px;border:1px solid var(--line);background:#FFFFFF;color:#3E463E;font-weight:800;font-size:15px;cursor:pointer;line-height:1.35}
+.modos button.on{background:#EDF6DE;border-color:var(--grn);color:var(--txt);box-shadow:inset 0 -3px 0 var(--grn)}
+.tempo3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}.tempo3 label{margin-bottom:0}
+.tempo3 input,.grande input{font-size:20px;font-weight:800;text-align:center;padding:14px 8px}
+.resultado{background:#EDF6DE;border:1px solid #CFE8AC;border-radius:16px;padding:20px;text-align:center;margin-top:16px}
+.resultado .valor{font-size:40px;font-weight:900;color:var(--txt);line-height:1.1}
+.resultado .rotulo{color:var(--grnd);font-weight:800;font-size:14px;text-transform:uppercase;letter-spacing:.05em}
+table.passagens{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}
+table.passagens th,table.passagens td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left}
+table.passagens th{color:var(--mut);font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+table.passagens td:last-child,table.passagens th:last-child{text-align:right;font-weight:800}
 </style>
 </head>
 <body>
@@ -103,6 +117,7 @@ code.copia{display:block;word-break:break-all;background:#F5F7F3;border:1px soli
     <button data-tela="inscricoes">Minhas inscrições</button>
     <button data-tela="pagamentos">Meus pagamentos</button>
     <button data-tela="historico">Histórico de corridas</button>
+    <button data-tela="pace">🏃 Calculadora de Pace</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -137,6 +152,70 @@ code.copia{display:block;word-break:break-all;background:#F5F7F3;border:1px soli
     <div class="card tela oculto" id="tela-inscricoes"><h2>Minhas inscrições</h2><div id="listaInscricoes" class="sub">Carregando…</div></div>
     <div class="card tela oculto" id="tela-pagamentos"><h2>Meus pagamentos</h2><div id="listaPagamentos" class="sub">Carregando…</div></div>
     <div class="card tela oculto" id="tela-historico"><h2>Histórico de corridas</h2><div id="listaHistorico" class="sub">Carregando…</div></div>
+
+    <div class="card tela oculto" id="tela-pace">
+     <h2>🏃 Calculadora de Pace</h2>
+     <p class="sub">Descubra seu ritmo por km, o tempo final da prova e a previsão em outra distância.</p>
+     <div class="modos" id="paceModos">
+      <button type="button" data-modo="ritmo" class="on">⏱️ Meu pace<br><small>distância + tempo alvo</small></button>
+      <button type="button" data-modo="tempo">🏁 Tempo final<br><small>pace + distância</small></button>
+      <button type="button" data-modo="previsao">🔮 Previsão<br><small>outra distância</small></button>
+     </div>
+
+     <div id="pace-ritmo">
+      <label style="margin-bottom:6px">Distância da prova</label>
+      <div class="chips" data-alvo="ritmoDist"></div>
+      <div class="grid">
+       <label class="grande">Distância (km)<input id="ritmoDist" type="number" inputmode="decimal" min="0" step="0.1" value="5"></label>
+       <div>
+        <label style="margin-bottom:6px">Tempo alvo (h : min : seg)</label>
+        <div class="tempo3">
+         <label>Horas<input id="ritmoH" type="number" inputmode="numeric" min="0" value="0"></label>
+         <label>Min<input id="ritmoM" type="number" inputmode="numeric" min="0" max="59" value="25"></label>
+         <label>Seg<input id="ritmoS" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+        </div>
+       </div>
+      </div>
+      <div id="ritmoResultado"></div>
+     </div>
+
+     <div id="pace-tempo" class="oculto">
+      <label style="margin-bottom:6px">Distância da prova</label>
+      <div class="chips" data-alvo="tempoDist"></div>
+      <div class="grid">
+       <label class="grande">Distância (km)<input id="tempoDist" type="number" inputmode="decimal" min="0" step="0.1" value="10"></label>
+       <div>
+        <label style="margin-bottom:6px">Pace desejado (min : seg por km)</label>
+        <div class="tempo3" style="grid-template-columns:1fr 1fr">
+         <label>Min/km<input id="tempoPaceM" type="number" inputmode="numeric" min="0" value="5"></label>
+         <label>Seg/km<input id="tempoPaceS" type="number" inputmode="numeric" min="0" max="59" value="30"></label>
+        </div>
+       </div>
+      </div>
+      <div id="tempoResultado"></div>
+     </div>
+
+     <div id="pace-previsao" class="oculto">
+      <label style="margin-bottom:6px">Distância que você já fez</label>
+      <div class="chips" data-alvo="prevDistDe"></div>
+      <div class="grid">
+       <label class="grande">Distância feita (km)<input id="prevDistDe" type="number" inputmode="decimal" min="0" step="0.1" value="5"></label>
+       <div>
+        <label style="margin-bottom:6px">Seu tempo nela (h : min : seg)</label>
+        <div class="tempo3">
+         <label>Horas<input id="prevH" type="number" inputmode="numeric" min="0" value="0"></label>
+         <label>Min<input id="prevM" type="number" inputmode="numeric" min="0" max="59" value="25"></label>
+         <label>Seg<input id="prevS" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+        </div>
+       </div>
+      </div>
+      <label style="margin:14px 0 6px">Quero prever para</label>
+      <div class="chips" data-alvo="prevDistPara"></div>
+      <label class="grande">Distância alvo (km)<input id="prevDistPara" type="number" inputmode="decimal" min="0" step="0.1" value="10"></label>
+      <div id="prevResultado"></div>
+      <p class="sub" style="font-size:13px;margin-top:12px">⚠️ É uma <strong>estimativa</strong> pela fórmula de Riegel, usada no mundo todo. Seu resultado real depende de treino, percurso, clima e do dia. Use como referência, não como garantia.</p>
+     </div>
+    </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
      <h2>Minha carteirinha</h2>
@@ -273,10 +352,80 @@ async function carregarCarteirinha(){
   +(c.qrSvg?'<div class="qr">'+c.qrSvg+"</div>":'<code class="copia">'+esc(c.qrConteudo)+"</code>")
   +"</div>";
 }
+// ===== Calculadora de Pace (cálculo no navegador, sem backend) =====
+const DISTANCIAS_PACE=[3,5,7,10,15,21.0975,42.195];
+function fmtTempo(seg){
+ seg=Math.round(seg);const h=Math.floor(seg/3600),m=Math.floor(seg%3600/60),s=seg%60;
+ const mm=h?String(m).padStart(2,"0"):String(m);
+ return (h?h+":":"")+mm+":"+String(s).padStart(2,"0");
+}
+function fmtPace(segPorKm){return fmtTempo(segPorKm)+"/km"}
+function calcPace(distKm,tempoSeg){return tempoSeg/distKm}
+function calcTempoFinal(distKm,paceSegPorKm){return distKm*paceSegPorKm}
+function calcRiegel(distDe,tempoSeg,distPara){return tempoSeg*Math.pow(distPara/distDe,1.06)}
+function passagens(distKm,tempoSeg){
+ const pace=calcPace(distKm,tempoSeg),linhas=[],inteiros=Math.floor(distKm);
+ for(let km=1;km<=inteiros;km++)linhas.push({km:km,tempo:pace*km});
+ if(distKm-inteiros>0.001)linhas.push({km:distKm,tempo:tempoSeg});
+ return linhas;
+}
+const num=id=>{const v=parseFloat(String(document.getElementById(id).value).replace(",","."));return isFinite(v)?v:0};
+const tempoDe=(h,m,s)=>num(h)*3600+num(m)*60+num(s);
+function caixaResultado(rotulo,valor,extra){
+ return '<div class="resultado"><div class="rotulo">'+rotulo+'</div><div class="valor">'+valor+"</div>"
+  +(extra?'<div class="sub" style="margin-top:6px">'+extra+"</div>":"")+"</div>";
+}
+function calcularRitmo(){
+ const d=num("ritmoDist"),t=tempoDe("ritmoH","ritmoM","ritmoS"),box=$("#ritmoResultado");
+ if(!(d>0&&t>0)){box.innerHTML='<p class="sub">Informe a distância e o tempo alvo.</p>';return}
+ const pace=calcPace(d,t),vel=3600/pace;
+ box.innerHTML=caixaResultado("Seu pace",fmtPace(pace),
+   "Velocidade média de "+vel.toFixed(1).replace(".",",")+" km/h · "+fmtTempo(t)+" nos "+String(d).replace(".",",")+" km")
+  +'<table class="passagens"><tr><th>Passagem</th><th>Tempo acumulado</th></tr>'
+  +passagens(d,t).map(p=>"<tr><td>"+String(p.km).replace(".",",")+" km</td><td>"+fmtTempo(p.tempo)+"</td></tr>").join("")
+  +"</table>";
+}
+function calcularTempo(){
+ const d=num("tempoDist"),pace=num("tempoPaceM")*60+num("tempoPaceS"),box=$("#tempoResultado");
+ if(!(d>0&&pace>0)){box.innerHTML='<p class="sub">Informe a distância e o pace desejado.</p>';return}
+ box.innerHTML=caixaResultado("Tempo final previsto",fmtTempo(calcTempoFinal(d,pace)),
+   "Correndo a "+fmtPace(pace)+" nos "+String(d).replace(".",",")+" km");
+}
+function calcularPrevisao(){
+ const de=num("prevDistDe"),t=tempoDe("prevH","prevM","prevS"),para=num("prevDistPara"),box=$("#prevResultado");
+ if(!(de>0&&t>0&&para>0)){box.innerHTML='<p class="sub">Informe as distâncias e o seu tempo.</p>';return}
+ const previsto=calcRiegel(de,t,para);
+ box.innerHTML=caixaResultado("Previsão para "+String(para).replace(".",",")+" km",fmtTempo(previsto),
+   "Pace estimado de "+fmtPace(calcPace(para,previsto))+" · estimativa, não garantia");
+}
+function sincronizarChips(){
+ document.querySelectorAll(".chips").forEach(c=>{
+  const alvo=document.getElementById(c.dataset.alvo),v=num(c.dataset.alvo);
+  c.querySelectorAll("button").forEach(b=>b.classList.toggle("on",Math.abs(parseFloat(b.dataset.km)-v)<0.001));
+ });
+}
+function calcularPaceTudo(){calcularRitmo();calcularTempo();calcularPrevisao();sincronizarChips()}
+document.querySelectorAll(".chips").forEach(c=>{
+ c.innerHTML=DISTANCIAS_PACE.map(km=>'<button type="button" data-km="'+km+'">'
+  +(km===21.0975?"21 km":km===42.195?"42 km":km+" km")+"</button>").join("");
+ c.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  document.getElementById(c.dataset.alvo).value=b.dataset.km;calcularPaceTudo();
+ });
+});
+$("#paceModos").addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;
+ document.querySelectorAll("#paceModos button").forEach(x=>x.classList.toggle("on",x===b));
+ for(const m of ["ritmo","tempo","previsao"])
+  document.getElementById("pace-"+m).classList.toggle("oculto",m!==b.dataset.modo);
+});
+$("#tela-pace").addEventListener("input",calcularPaceTudo);
+calcularPaceTudo();
+
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{
