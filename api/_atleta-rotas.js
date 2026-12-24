@@ -5,6 +5,7 @@ const A = require('./_atleta');
 const { autenticado } = require('./_auth');
 const emailSvc = require('./_email');
 const C = require('./_checkin');
+const ST = require('./_strava');
 // Garante código de check-in das inscrições confirmadas do atleta e
 // anexa o QR (SVG) ao resumo. Salva só se gerou algum código novo.
 async function comCheckin(db, lista) {
@@ -360,6 +361,7 @@ const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
     perfil: A.perfilPublico(atleta),
     consentimento: atleta.consentimento || null,
     treinos: await docTreinos(atleta.id),
+    strava: ST.statusPublico(await ST.docStrava(atleta.id)),
     mural: await muralDoAtleta(atleta.id),
     inscricoes: inscricoes.map(i => A.inscricaoResumo(db, i)),
     pagamentos: (db.pagamentos || []).filter(p => ids.has(p.inscricaoId))
@@ -389,6 +391,7 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   await A.kv.delChave('atleta-email/' + A.hashToken(atleta.email).slice(0, 40));
   await A.kv.delChave('atleta-cpf/' + A.hashToken(atleta.cpf).slice(0, 40));
   await limparMuralDoAtleta(atleta.id);
+  await ST.apagarDocStrava(atleta.id);
   await A.kv.delChave('treinos/' + atleta.id);
   await A.kv.delChave('atleta/' + atleta.id);
   db.auditoria = db.auditoria || [];
@@ -1054,6 +1057,89 @@ const mural_adm = async (req, res) => {
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
+// ---- Strava: conectar (OAuth), importar corridas, desconectar ----
+// Tokens ficam só no servidor (KV privado). Sem STRAVA_CLIENT_ID/SECRET na
+// Vercel, responde "aguardando ativação" sem quebrar a Área do Atleta.
+const strava = A.comAtleta(async (req, res, db, atleta) => {
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  const doc = await ST.docStrava(atleta.id);
+  if (req.method === 'GET') return res.json({ ok: true, strava: ST.statusPublico(doc) });
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  if (!ST.configurado())
+    return res.status(400).json({ erro: 'Conexão com o Strava aguardando ativação pela equipe.' });
+  if (d.acao === 'conectar') {
+    const estado = await ST.criarEstado(atleta.id);
+    return res.json({ ok: true, url: ST.urlAutorizacao(estado) });
+  }
+  if (d.acao === 'desconectar') {
+    await ST.desautorizar(doc);
+    await ST.apagarDocStrava(atleta.id);
+    return res.json({ ok: true, strava: ST.statusPublico(null) });
+  }
+  if (d.acao === 'importar') {
+    if (!doc || !doc.refreshToken)
+      return res.status(400).json({ erro: 'Conecte sua conta do Strava primeiro.' });
+    if (!(await limiteEscrita(atleta.id)))
+      return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
+    try {
+      const valido = await ST.accessTokenValido(atleta.id, doc);
+      const atividades = await ST.buscarAtividades(valido);
+      const treinosDoc = await docTreinos(atleta.id);
+      const jaImportados = new Set([
+        ...(valido.importadosIds || []),
+        ...treinosDoc.registros.filter(r => r.stravaId).map(r => String(r.stravaId))
+      ]);
+      let importados = 0, ignorados = 0;
+      for (const at of atividades) {
+        if (jaImportados.has(String(at && at.id))) { ignorados++; continue; }
+        const treino = ST.mapearAtividade(at, hojeBR());
+        if (!treino) { ignorados++; continue; }
+        if (treinosDoc.registros.length >= 1000) break;
+        treinosDoc.registros.push(treino);
+        jaImportados.add(treino.stravaId);
+        importados++;
+      }
+      if (importados) await salvarDocTreinos(atleta.id, treinosDoc);
+      valido.importadosIds = [...jaImportados].slice(-2000);
+      valido.ultimaImportacaoEm = new Date().toISOString();
+      await ST.salvarDocStrava(atleta.id, valido);
+      return res.json({ ok: true, importados, ignorados,
+        strava: ST.statusPublico(valido) });
+    } catch (e) {
+      return res.status(e.status === 429 ? 429 : 502)
+        .json({ erro: e.message || 'Falha ao importar do Strava.' });
+    }
+  }
+  return res.status(400).json({ erro: 'Ação inválida.' });
+});
+
+// Retorno do OAuth do Strava (redirect do navegador, cookie de sessão Lax).
+// Confere estado de uso único + sessão do mesmo atleta antes de guardar token.
+const strava_callback = async (req, res) => {
+  const voltar = resultado => {
+    res.setHeader('Location', '/atleta.html?strava=' + resultado);
+    return res.status(302).end();
+  };
+  try {
+    if (!ST.configurado()) return voltar('aguardando');
+    const q = new URL(req.url, 'https://x').searchParams;
+    if (q.get('error')) return voltar('cancelado');
+    const codigo = q.get('code') || '';
+    const atletaIdEstado = await ST.consumirEstado(q.get('state') || '');
+    const atleta = await A.atletaDaSessao(req);
+    if (!codigo || !atletaIdEstado || !atleta || atleta.id !== atletaIdEstado)
+      return voltar('erro');
+    const escopo = q.get('scope') || '';
+    if (escopo && !escopo.split(',').includes('activity:read')) return voltar('sem-permissao');
+    const anterior = await ST.docStrava(atleta.id);
+    const token = await ST.trocarCodigo(codigo);
+    await ST.salvarDocStrava(atleta.id, ST.docDeToken(token, anterior));
+    return voltar('conectado');
+  } catch (e) { return voltar('erro'); }
+};
+
 module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
   'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
   'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
@@ -1061,4 +1147,5 @@ module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me':
   'treinos': treinos, 'desafio': desafio, 'desafio-adm': desafio_adm,
   'treinoes': treinoes, 'treinoes-adm': treinoes_adm,
   'percursos': percursos, 'percursos-adm': percursos_adm,
-  'mural': mural, 'mural-adm': mural_adm };
+  'mural': mural, 'mural-adm': mural_adm,
+  'strava': strava, 'strava-callback': strava_callback };

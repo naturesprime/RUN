@@ -418,6 +418,8 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <p class="sub">Registre seus treinos e acompanhe suas metas. Só você vê os seus registros.</p>
      <div id="treinosResumo" class="sub">Carregando…</div>
      <div id="streakBox"></div>
+     <h3 style="margin:22px 0 10px">🟠 Strava</h3>
+     <div id="stravaBox" class="sub">Carregando…</div>
      <h3 style="margin:22px 0 10px">👟 Meus tênis</h3>
      <p class="sub">Cadastre seu tênis e escolha ele ao registrar o treino: os km somam sozinhos e a gente avisa quando estiver na hora de trocar (padrão: 600 km).</p>
      <div id="listaTenis" class="sub">Carregando…</div>
@@ -1554,6 +1556,7 @@ function renderizarTreinos(){
   '<div class="item"><div class="evo-item"><div class="info"><h3>'+dataBR(t.data)+" · "+fmtKmTr(t.distanciaKm)+'</h3>'
   +'<div class="meta">'+esc(TIPO_TREINO[t.tipo]||t.tipo)+" · "+fmtTempoTreino(t.tempoSeg)+" · "+fmtPaceTreino(t.tempoSeg,t.distanciaKm)
   +" · "+esc(SENSACAO_TREINO[t.sensacao]||t.sensacao)
+  +(t.origem==="strava"?" · 🟠 Strava":"")
   +(()=>{const tn=(j.tenis||[]).find(x=>x.id===t.tenisId);return tn?"<br>👟 "+esc(tn.nome):""})()
   +(t.observacao?"<br>"+esc(t.observacao):"")+'</div></div>'
   +(t.tipo==="prova"?'<button class="btn ghost sm" type="button" data-cert-treino="'+esc(t.id)+'">🎓 Certificado</button>':"")
@@ -1567,6 +1570,42 @@ async function carregarTreinos(){
  treinosDados=await api("/api/atleta/treinos");
  if(!$("#trData").value)$("#trData").value=new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
  renderizarTreinos();
+ carregarStrava().catch(()=>{});
+}
+// ===== Strava (OAuth no servidor; token nunca vem para o navegador) =====
+async function carregarStrava(){
+ const box=$("#stravaBox");if(!box)return;
+ const j=await api("/api/atleta/strava");const s=j.strava||{};
+ if(!s.configurado){
+  box.innerHTML='<div class="aviso">🟠 <strong>Conexão com o Strava aguardando ativação</strong> pela equipe. Em breve você poderá importar suas corridas automaticamente para cá.</div>';
+  return}
+ if(!s.conectado){
+  box.innerHTML='<p class="sub">Conecte sua conta do Strava e importe suas corridas dos últimos 90 dias automaticamente, sem digitar. Só lemos suas atividades de corrida visíveis; atividade privada (“Só você”) não é importada, e nada vai para o mural sem você compartilhar.</p>'
+   +'<p><button class="btn" type="button" id="btnConectarStrava">🟠 Conectar Strava</button></p>'
+   +'<p class="sub" style="font-size:13px">Powered by Strava</p>';
+  $("#btnConectarStrava").onclick=async()=>{
+   try{const r=await api("/api/atleta/strava",{method:"POST",body:JSON.stringify({acao:"conectar"})});
+    location.href=r.url}catch(e){alert(e.message)}};
+  return}
+ box.innerHTML='<div class="item"><h3>🟠 Strava conectado'+(s.nomeStrava?' — '+esc(s.nomeStrava):"")+'</h3>'
+  +'<div class="meta">'+(s.totalImportados||0)+' corrida(s) importada(s)'
+  +(s.ultimaImportacaoEm?'<br>Última importação: '+new Date(s.ultimaImportacaoEm).toLocaleString("pt-BR"):"")
+  +'<br>Importa corridas dos últimos 90 dias, sem duplicar. Powered by Strava</div></div>'
+  +'<p style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" type="button" id="btnImportarStrava">⬇️ Importar corridas do Strava</button>'
+  +'<button class="btn ghost" type="button" id="btnDesconectarStrava">Desconectar</button></p>'
+  +'<p class="erro" id="stravaErro"></p><p class="ok" id="stravaOk"></p>';
+ $("#btnImportarStrava").onclick=async e=>{
+  e.target.disabled=true;$("#stravaErro").textContent="";$("#stravaOk").textContent="Importando…";
+  try{const r=await api("/api/atleta/strava",{method:"POST",body:JSON.stringify({acao:"importar"})});
+   await carregarTreinos();
+   const ok=$("#stravaOk");if(ok)ok.textContent=r.importados
+    ?r.importados+" corrida(s) importada(s) do Strava ✅"
+    :"Nenhuma corrida nova para importar. Tudo em dia ✅";}
+  catch(err){const er=$("#stravaErro");if(er)er.textContent=err.message;e.target.disabled=false}};
+ $("#btnDesconectarStrava").onclick=async()=>{
+  if(!confirm("Desconectar o Strava? Seus treinos já importados continuam aqui; só paramos de importar novos."))return;
+  try{await api("/api/atleta/strava",{method:"POST",body:JSON.stringify({acao:"desconectar"})});
+   carregarStrava()}catch(e){alert(e.message)}};
 }
 $("#btnRegistrarTreino").onclick=async()=>{
  $("#trErro").textContent="";$("#trOk").textContent="";
@@ -2297,7 +2336,16 @@ $("#btnRotacionar").onclick=async()=>{
  catch(e){alert(e.message)}
 };
 // Sessão existente? Entra direto.
-api("/api/atleta/me").then(j=>{atleta=j.atleta;entrarNaArea()}).catch(()=>{});
+api("/api/atleta/me").then(j=>{atleta=j.atleta;entrarNaArea();
+ const st=new URLSearchParams(location.search).get("strava");
+ if(st){history.replaceState(null,"","atleta.html");mostrarTela("treinos");
+  const msgs={conectado:"Strava conectado ✅ Agora toque em “Importar corridas do Strava”.",
+   cancelado:"Conexão com o Strava cancelada. Nada foi alterado.",
+   "sem-permissao":"Faltou autorizar a leitura das atividades no Strava. Tente conectar de novo e mantenha a permissão marcada.",
+   aguardando:"Conexão com o Strava aguardando ativação pela equipe.",
+   erro:"Não foi possível conectar o Strava. Tente novamente."};
+  setTimeout(()=>alert(msgs[st]||msgs.erro),400);}
+}).catch(()=>{});
 </script>
 </body>
 </html>
