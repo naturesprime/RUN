@@ -427,6 +427,72 @@ async function trnRemover(treinoId,atletaId){
  if(ok){toast("Confirmação removida");trnCarregar()}else toast(j.erro||"Erro ao remover.");
 }
 
+// ---- Percursos da Equipe (ADM) ----
+let PERC={lista:[],editando:null};
+const PERC_TIPO={asfalto:"🛣️ Asfalto",trilha:"🌿 Trilha",pista:"🏟️ Pista"};
+const PERC_NIVEL={todos:"Todos os níveis",iniciante:"Iniciante",intermediario:"Intermediário",avancado:"Avançado"};
+async function percApi(body){
+ const r=await fetch("/api/atleta/percursos-adm",body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+ const j=await r.json().catch(()=>({}));return{ok:r.ok,j};
+}
+async function percCarregar(){
+ const box=$("#percLista");if(!box)return;
+ if(!ONLINE){box.innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para gerenciar os percursos.");return}
+ const{ok,j}=await percApi(null);
+ if(!ok){box.innerHTML=vazio("Não consegui carregar os percursos. Recarregue a página logado.");return}
+ PERC.lista=j.percursos||[];percRender();
+}
+function percRender(){
+ const box=$("#percLista");if(!box)return;
+ if(!PERC.lista.length){box.innerHTML=vazio("Nenhum percurso cadastrado ainda. Cadastre a primeira rota favorita da equipe no formulário acima. 🗺️");return}
+ box.innerHTML=PERC.lista.map(p=>{
+  const linkSeguro=/^https?:\/\//i.test(p.linkMapa||"")?p.linkMapa:"";
+  return `<div class="chart" style="margin-bottom:16px">
+   <h3 style="margin-top:0">🗺️ ${esc(p.nome)} ${p.ativo===false?'<span class="badge red">inativo</span>':'<span class="badge ok">ativo</span>'}</h3>
+   <p class="sub">📍 ${esc([p.bairro,p.cidade].filter(Boolean).join(" · "))} · Ponto de encontro: ${esc(p.pontoEncontro)}
+   <br>🏃 <strong>${(+p.distanciaKm).toLocaleString("pt-BR")} km</strong> · ${esc(PERC_TIPO[p.tipo]||p.tipo)} · ${esc(PERC_NIVEL[p.nivel]||p.nivel)}
+   ${p.descricao?"<br>"+esc(p.descricao):""}</p>
+   <p style="display:flex;gap:8px;flex-wrap:wrap">
+    ${linkSeguro?`<a class="btn ghost sm" href="${esc(linkSeguro)}" target="_blank" rel="noopener noreferrer">🧭 Abrir mapa</a>`:""}
+    <button class="btn ghost sm" type="button" onclick="percEditar('${p.id}')">Editar</button>
+    ${p.ativo===false
+      ?`<button class="btn ghost sm" type="button" onclick="percAcao('ativar','${p.id}')">Ativar</button>`
+      :`<button class="btn ghost sm" type="button" onclick="percAcao('desativar','${p.id}')">Desativar</button>`}
+    <button class="btn ghost sm" type="button" onclick="percAcao('remover','${p.id}')">Remover</button>
+   </p>
+  </div>`;
+ }).join("");
+}
+async function percAcao(acao,percursoId){
+ if(acao==="remover"&&!confirm("Remover este percurso de vez? Para só esconder dos atletas, use Desativar."))return;
+ if(acao==="desativar"&&!confirm("Desativar este percurso? Ele some da Área do Atleta, mas fica salvo aqui."))return;
+ const{ok,j}=await percApi({acao,percursoId});
+ if(ok){toast(acao==="remover"?"Percurso removido":acao==="ativar"?"Percurso ativado ✅":"Percurso desativado");percCarregar()}
+ else toast(j.erro||"Erro ao salvar.");
+}
+function percEditar(id){
+ const p=PERC.lista.find(x=>x.id===id);if(!p)return;
+ PERC.editando=id;
+ const f=$("#formPercurso");if(!f)return;
+ f.elements.nome.value=p.nome;f.elements.cidade.value=p.cidade;
+ f.elements.bairro.value=p.bairro||"";f.elements.pontoEncontro.value=p.pontoEncontro;
+ f.elements.distanciaKm.value=p.distanciaKm;f.elements.tipo.value=p.tipo;
+ f.elements.nivel.value=p.nivel;f.elements.linkMapa.value=p.linkMapa||"";
+ f.elements.descricao.value=p.descricao||"";f.elements.ativo.checked=p.ativo!==false;
+ $("#percFormTitulo").textContent="✏️ Editar percurso";
+ $("#percBtnSalvar").textContent="Salvar alterações";
+ $("#percBtnNovo").style.display="";
+ window.scrollTo(0,0);
+}
+function percNovo(){
+ PERC.editando=null;
+ const f=$("#formPercurso");if(f){f.reset();f.elements.ativo.checked=true}
+ $("#percFormTitulo").textContent="➕ Novo percurso";
+ $("#percBtnSalvar").textContent="Cadastrar percurso";
+ $("#percBtnNovo").style.display="none";
+}
+
+
 const MENUS=[
  ["dashboard","Visão geral","Resumo da equipe, eventos, inscrições e financeiro","◈"],
  ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
@@ -435,6 +501,7 @@ const MENUS=[
  ["checkin","Check-in QR","Retirada de kit e presença na tenda pelo QR do atleta","📷"],
  ["desafio","Desafio do Mês","Desafio mensal de km da equipe na Área do Atleta","🏆"],
  ["treinoes","Treinões da Equipe","Treinões gratuitos com confirmação de presença e lista de espera","👥"],
+ ["percursos","Percursos da Equipe","Rotas favoritas de treino visíveis na Área do Atleta","🗺️"],
  ["financeiro","Financeiro","Recebido, pendente e relação de pagamentos","R$"],
  ["mercadopago","Pagamentos","Mercado Pago: Pix/cartão, aprovados, pendentes, rejeitados","▣"],
  ["comprovantes","Comprovantes","Comprovantes registrados nas inscrições","▤"],
@@ -447,7 +514,7 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
 let tela="dashboard",editando=null;
 $("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
 $("#collapse").onclick=()=>$("#side").classList.toggle("mini");
@@ -931,6 +998,59 @@ treinoes(){
   else $("#trnErro").textContent=j.erro||"Erro ao salvar o treinão.";
  };
 },
+percursos(){
+ $("#view").innerHTML=`
+ <div class="chart" style="max-width:720px;margin-bottom:18px">
+  <h3 id="percFormTitulo">➕ Novo percurso</h3>
+  <p class="sub">Rotas favoritas da equipe: o atleta vê em <strong>🗺️ Percursos da Equipe</strong> na Área do Atleta, filtra por cidade/tipo/distância, abre o mapa e pode registrar o treino com a distância já preenchida. Percurso <strong>inativo</strong> fica salvo aqui, mas some para os atletas.</p>
+  ${ONLINE?"":'<p class="sub"><strong>Abra o painel pelo endereço da Vercel, logado</strong>, para cadastrar percursos.</p>'}
+  <form id="formPercurso">
+   <label>Nome do percurso<input name="nome" required maxlength="100" placeholder="Ex.: Volta do parque — 5 km"></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:180px">Cidade<input name="cidade" required maxlength="80" placeholder="Ex.: Anápolis-GO"></label>
+    <label style="flex:1;min-width:180px">Bairro (opcional)<input name="bairro" maxlength="80" placeholder="Ex.: Jaiara"></label>
+   </div>
+   <label>Ponto de encontro<input name="pontoEncontro" required maxlength="160" placeholder="Ex.: Entrada principal, perto do estacionamento"></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:140px">Distância (km)<input name="distanciaKm" type="number" min="0.1" max="200" step="0.1" required placeholder="Ex.: 5"></label>
+    <label style="flex:1;min-width:160px">Tipo<select name="tipo">
+     <option value="asfalto">🛣️ Asfalto</option>
+     <option value="trilha">🌿 Trilha</option>
+     <option value="pista">🏟️ Pista</option></select></label>
+    <label style="flex:1;min-width:160px">Nível<select name="nivel">
+     <option value="todos">Todos os níveis</option>
+     <option value="iniciante">Iniciante</option>
+     <option value="intermediario">Intermediário</option>
+     <option value="avancado">Avançado</option></select></label>
+   </div>
+   <label>Link do mapa (opcional — Google Maps, Strava…)<input name="linkMapa" type="url" maxlength="500" placeholder="https://maps.google.com/…"></label>
+   <label>Descrição (opcional)<input name="descricao" maxlength="500" placeholder="Ex.: Percurso plano, com bebedouro no km 3. Evitar à noite."></label>
+   <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin:12px 0">
+    <input type="checkbox" name="ativo" checked style="width:auto"> Percurso ativo (visível para os atletas)</label>
+   <p class="erro" id="percErro" style="color:#C0392B;min-height:20px"></p>
+   <p style="display:flex;gap:10px;flex-wrap:wrap">
+    <button class="btn" type="submit" id="percBtnSalvar">Cadastrar percurso</button>
+    <button class="btn ghost" type="button" id="percBtnNovo" style="display:none" onclick="percNovo()">Cancelar edição</button>
+   </p>
+  </form>
+ </div>
+ <div id="percLista"><p class="sub">Carregando percursos…</p></div>`;
+ percCarregar();
+ $("#formPercurso").onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(e.target);
+  const dados={nome:f.get("nome"),cidade:f.get("cidade"),bairro:f.get("bairro"),
+   pontoEncontro:f.get("pontoEncontro"),distanciaKm:+f.get("distanciaKm"),
+   tipo:f.get("tipo"),nivel:f.get("nivel"),linkMapa:f.get("linkMapa"),
+   descricao:f.get("descricao"),ativo:f.get("ativo")==="on"};
+  const{ok,j}=await percApi(PERC.editando
+   ?{acao:"editar",percursoId:PERC.editando,...dados}
+   :{acao:"criar",...dados});
+  if(ok){toast(PERC.editando?"Percurso atualizado ✅":"Percurso cadastrado 🗺️");percNovo();percCarregar()}
+  else $("#percErro").textContent=j.erro||"Erro ao salvar o percurso.";
+ };
+},
+
 patrocinadores(){
  garantirPatrocinadores();
  const linhas=DB.patrocinadores.map(p=>`<tr><td>${p.imagem?`<img src="${esc(p.imagem)}" alt="" style="width:44px;height:44px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">`:""}<strong>${esc(p.nome)}</strong></td><td>${p.instagram?`<a href="${esc(p.link||"#")}" target="_blank" rel="noopener">${esc(p.instagram)}</a>`:"—"}</td><td>${esc(p.descricao||"")}</td><td><button class="btn ghost" onclick="removerPatrocinador('${p.id}')">Remover</button></td></tr>`).join("");

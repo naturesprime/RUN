@@ -818,9 +818,102 @@ const treinoes_adm = async (req, res) => {
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
+// ---- Percursos da Equipe (rotas favoritas cadastradas pelo ADM) ----
+// Documento único no KV (percursos/equipe). Atleta logado lê só os ativos;
+// escrita somente com sessão ADM. Começa vazio: nenhum percurso inventado.
+const TIPOS_PERCURSO = ['asfalto', 'trilha', 'pista'];
+const NIVEIS_PERCURSO = ['todos', 'iniciante', 'intermediario', 'avancado'];
+async function docPercursos() {
+  const d = await A.kv.getJson('percursos/equipe');
+  return { percursos: d && Array.isArray(d.percursos) ? d.percursos : [] };
+}
+async function salvarDocPercursos(doc) { await A.kv.putJson('percursos/equipe', doc); }
+function validarLinkMapa(v) {
+  const link = A.texto(v, 500);
+  if (!link) return { link: '' };
+  let u;
+  try { u = new URL(link); } catch (e) { return { erro: 'Link do mapa inválido. Cole o link completo, começando com https://' }; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:')
+    return { erro: 'Link do mapa precisa começar com http:// ou https://' };
+  if (u.username || u.password)
+    return { erro: 'Link do mapa inválido (não pode conter usuário/senha).' };
+  return { link: u.href };
+}
+function validarPercurso(d) {
+  const nome = A.texto(d.nome, 100);
+  const cidade = A.texto(d.cidade, 80);
+  const bairro = A.texto(d.bairro, 80);
+  const pontoEncontro = A.texto(d.pontoEncontro, 160);
+  if (nome.length < 3) return { erro: 'Informe o nome do percurso.' };
+  if (cidade.length < 2) return { erro: 'Informe a cidade do percurso.' };
+  if (pontoEncontro.length < 3) return { erro: 'Informe o ponto de encontro.' };
+  const distanciaKm = Math.round((+d.distanciaKm) * 100) / 100;
+  if (!(distanciaKm >= 0.1 && distanciaKm <= 200))
+    return { erro: 'Distância precisa estar entre 0,1 e 200 km.' };
+  if (!TIPOS_PERCURSO.includes(d.tipo)) return { erro: 'Tipo de percurso inválido (asfalto, trilha ou pista).' };
+  if (!NIVEIS_PERCURSO.includes(d.nivel)) return { erro: 'Nível inválido.' };
+  const lm = validarLinkMapa(d.linkMapa);
+  if (lm.erro) return lm;
+  return { dados: { nome, cidade, bairro, pontoEncontro, distanciaKm,
+    tipo: d.tipo, nivel: d.nivel, descricao: A.texto(d.descricao, 500),
+    linkMapa: lm.link, ativo: d.ativo !== false } };
+}
+const ordenarPercursos = lista => lista.slice().sort((a, b) =>
+  String(a.cidade).localeCompare(String(b.cidade), 'pt-BR') ||
+  String(a.nome).localeCompare(String(b.nome), 'pt-BR') ||
+  (+a.distanciaKm || 0) - (+b.distanciaKm || 0));
+
+const percursos = A.comAtleta(async (req, res, db, atleta) => {
+  if (req.method !== 'GET') return res.status(405).json({ erro: 'metodo' });
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  const doc = await docPercursos();
+  return res.json({ ok: true,
+    percursos: ordenarPercursos(doc.percursos.filter(p => p.ativo !== false)) });
+});
+
+const percursos_adm = async (req, res) => {
+  try {
+    if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    const doc = await docPercursos();
+    if (req.method === 'GET')
+      return res.json({ ok: true, percursos: ordenarPercursos(doc.percursos) });
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    if (d.acao === 'criar') {
+      const v = validarPercurso(d);
+      if (v.erro) return res.status(400).json({ erro: v.erro });
+      if (doc.percursos.length >= 200) return res.status(400).json({ erro: 'Limite de percursos atingido.' });
+      const novo = { id: crypto.randomUUID(), ...v.dados,
+        criadoEm: new Date().toISOString(), atualizadoEm: new Date().toISOString() };
+      doc.percursos.push(novo);
+      await salvarDocPercursos(doc);
+      return res.status(201).json({ ok: true, percurso: novo });
+    }
+    const p = doc.percursos.find(x => x.id === String(d.percursoId || ''));
+    if (!p) return res.status(404).json({ erro: 'Percurso não encontrado.' });
+    if (d.acao === 'editar') {
+      const v = validarPercurso(d);
+      if (v.erro) return res.status(400).json({ erro: v.erro });
+      Object.assign(p, v.dados);
+    } else if (d.acao === 'ativar') {
+      p.ativo = true;
+    } else if (d.acao === 'desativar') {
+      p.ativo = false;
+    } else if (d.acao === 'remover') {
+      doc.percursos = doc.percursos.filter(x => x.id !== p.id);
+      await salvarDocPercursos(doc);
+      return res.json({ ok: true, removido: p.id });
+    } else return res.status(400).json({ erro: 'Ação inválida.' });
+    p.atualizadoEm = new Date().toISOString();
+    await salvarDocPercursos(doc);
+    return res.json({ ok: true, percurso: p });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
 module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
   'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
   'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
   'exportar-dados': exportar_dados, 'excluir-conta': excluir_conta,
   'treinos': treinos, 'desafio': desafio, 'desafio-adm': desafio_adm,
-  'treinoes': treinoes, 'treinoes-adm': treinoes_adm };
+  'treinoes': treinoes, 'treinoes-adm': treinoes_adm,
+  'percursos': percursos, 'percursos-adm': percursos_adm };

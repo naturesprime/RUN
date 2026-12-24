@@ -168,6 +168,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="treinos">📓 Meus Treinos</button>
     <button data-tela="desafio">🏆 Desafio do Mês</button>
     <button data-tela="treinoes">👥 Treinão da Equipe</button>
+    <button data-tela="percursos">🗺️ Percursos da Equipe</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -430,6 +431,26 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <h2>👥 Treinão da Equipe</h2>
      <p class="sub">Treinos gratuitos da equipe. Confirme sua presença e, no dia, mostre o QR da sua carteirinha no ponto de encontro.</p>
      <div id="treinoesConteudo" class="sub">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-percursos">
+     <h2>🗺️ Percursos da Equipe</h2>
+     <p class="sub">Rotas favoritas da equipe para treinar. Escolha um percurso, abra o mapa e, se quiser, já registre o treino com a distância preenchida.</p>
+     <div class="grid">
+      <label>Cidade<select id="percCidade"><option value="">Todas as cidades</option></select></label>
+      <label>Tipo<select id="percTipo">
+       <option value="">Todos os tipos</option>
+       <option value="asfalto">🛣️ Asfalto</option>
+       <option value="trilha">🌿 Trilha</option>
+       <option value="pista">🏟️ Pista</option></select></label>
+      <label>Distância<select id="percDistancia">
+       <option value="">Todas as distâncias</option>
+       <option value="ate5">Até 5 km</option>
+       <option value="5a10">Mais de 5 até 10 km</option>
+       <option value="10a21">Mais de 10 até 21 km</option>
+       <option value="acima21">Acima de 21 km</option></select></label>
+     </div>
+     <div id="percursosConteudo" class="sub" style="margin-top:16px">Carregando…</div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -1451,6 +1472,70 @@ async function carregarTreinoes(){
   if(confirm("Cancelar sua presença neste treinão?"))agir("cancelar",b.dataset.treinaoCancelar)}});
 }
 
+
+// ===== Percursos da Equipe (servidor, leitura do atleta logado) =====
+const TIPO_PERCURSO={asfalto:"🛣️ Asfalto",trilha:"🌿 Trilha",pista:"🏟️ Pista"};
+const NIVEL_PERCURSO={todos:"Todos os níveis",iniciante:"Iniciante",intermediario:"Intermediário",avancado:"Avançado"};
+let percursosDados=[];
+function percursosFiltrados(){
+ const cidade=$("#percCidade").value,tipo=$("#percTipo").value,faixa=$("#percDistancia").value;
+ return percursosDados.filter(p=>{
+  if(cidade&&p.cidade!==cidade)return false;
+  if(tipo&&p.tipo!==tipo)return false;
+  const km=+p.distanciaKm||0;
+  if(faixa==="ate5"&&!(km<=5))return false;
+  if(faixa==="5a10"&&!(km>5&&km<=10))return false;
+  if(faixa==="10a21"&&!(km>10&&km<=21))return false;
+  if(faixa==="acima21"&&!(km>21))return false;
+  return true;
+ });
+}
+function renderizarPercursos(){
+ const box=$("#percursosConteudo");
+ if(!percursosDados.length){
+  box.innerHTML='<div class="aviso">Nenhum percurso cadastrado ainda. A equipe cadastra as rotas favoritas aqui — fique de olho! 🗺️</div>';
+  return;
+ }
+ const lista=percursosFiltrados();
+ if(!lista.length){
+  box.innerHTML='<div class="aviso">Nenhum percurso com esses filtros. Tente outra cidade, tipo ou distância. 🔎</div>';
+  return;
+ }
+ box.innerHTML=lista.map(p=>{
+  const linkSeguro=/^https?:\/\//i.test(p.linkMapa||"")?p.linkMapa:"";
+  return '<div class="item"><h3>🗺️ '+esc(p.nome)+'</h3><div class="meta">'
+   +"📍 "+esc([p.bairro,p.cidade].filter(Boolean).join(" · "))+" · Ponto de encontro: "+esc(p.pontoEncontro)
+   +"<br>🏃 <strong>"+fmtKmTr(p.distanciaKm)+"</strong> · "+esc(TIPO_PERCURSO[p.tipo]||p.tipo)
+   +" · "+esc(NIVEL_PERCURSO[p.nivel]||p.nivel)
+   +(p.descricao?"<br>"+esc(p.descricao):"")
+   +'</div><p style="margin:12px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
+   +(linkSeguro?'<a class="btn ghost sm" href="'+esc(linkSeguro)+'" target="_blank" rel="noopener noreferrer">🧭 Abrir mapa</a>':"")
+   +'<button class="btn sm" type="button" data-percurso-treino="'+esc(p.id)+'">📓 Registrar treino aqui</button>'
+   +"</p></div>";
+ }).join("");
+ box.querySelectorAll("[data-percurso-treino]").forEach(b=>b.onclick=()=>{
+  const p=percursosDados.find(x=>x.id===b.dataset.percursoTreino);if(!p)return;
+  mostrarTela("treinos");
+  $("#trDist").value=p.distanciaKm;
+  $("#trObs").value=("Percurso: "+p.nome).slice(0,200);
+  if(!$("#trData").value)$("#trData").value=new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
+  $("#trOk").textContent="Percurso selecionado: "+p.nome+" ("+fmtKmTr(p.distanciaKm)+"). Complete o tempo e registre! 🏃";
+  $("#trH").focus();
+ });
+}
+async function carregarPercursos(){
+ const j=await api("/api/atleta/percursos");
+ percursosDados=j.percursos||[];
+ const sel=$("#percCidade");const escolhida=sel.value;
+ const cidades=[...new Set(percursosDados.map(p=>p.cidade).filter(Boolean))]
+  .sort((a,b)=>a.localeCompare(b,"pt-BR"));
+ sel.innerHTML='<option value="">Todas as cidades</option>'
+  +cidades.map(c=>'<option value="'+esc(c)+'">'+esc(c)+"</option>").join("");
+ if(cidades.includes(escolhida))sel.value=escolhida;
+ renderizarPercursos();
+}
+["#percCidade","#percTipo","#percDistancia"].forEach(s=>$(s).addEventListener("change",renderizarPercursos));
+
 // ===== Certificado Digital (imagem gerada no navegador, sem backend) =====
 // CERTIFICADO-INICIO
 function certQuebrarTexto(ctx,texto,larguraMax){
@@ -1572,6 +1657,7 @@ function mostrarTela(tela){
  if(tela==="evolucao")carregarInscricoesEvolucao();
  if(tela==="treinos")carregarTreinos().catch(e=>{$("#treinosResumo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela==="percursos")carregarPercursos().catch(e=>{$("#percursosConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="treinoes")carregarTreinoes().catch(e=>{$("#treinoesConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
