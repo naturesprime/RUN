@@ -578,8 +578,179 @@ const desafio_adm = async (req, res) => {
 };
 
 
+// ---- Treinão da Equipe (confirmação de presença gratuita) ----
+// Documento único no KV (treinoes/equipe): treinões + confirmações.
+// Atleta vê só nome dos confirmados; ADM vê contato. Sem inscrição paga.
+const agoraBR = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo',
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+  .format(new Date()).replace(' ', 'T');
+async function docTreinoes() {
+  const d = await A.kv.getJson('treinoes/equipe');
+  return { treinoes: d && Array.isArray(d.treinoes) ? d.treinoes : [] };
+}
+async function salvarDocTreinoes(doc) { await A.kv.putJson('treinoes/equipe', doc); }
+const confirmadosDe = t => (t.confirmacoes || []).filter(c => c.status === 'confirmado');
+const esperaDe = t => (t.confirmacoes || []).filter(c => c.status === 'espera')
+  .sort((a, b) => String(a.confirmadoEm).localeCompare(String(b.confirmadoEm)));
+function promoverEspera(t) {
+  if (!t.vagas) return;
+  let livres = t.vagas - confirmadosDe(t).length;
+  for (const c of esperaDe(t)) {
+    if (livres <= 0) break;
+    c.status = 'confirmado'; c.promovidoEm = new Date().toISOString(); livres--;
+  }
+}
+function treinaoParaAtleta(t, atletaId) {
+  const conf = confirmadosDe(t), esp = esperaDe(t);
+  const minha = (t.confirmacoes || []).find(c => c.atletaId === atletaId) || null;
+  return {
+    id: t.id, titulo: t.titulo, dataHora: t.dataHora, local: t.local,
+    distancias: t.distancias, ritmo: t.ritmo, vagas: t.vagas || 0,
+    descricao: t.descricao || '', status: t.status,
+    confirmados: conf.length, espera: esp.length,
+    vagasRestantes: t.vagas ? Math.max(0, t.vagas - conf.length) : null,
+    nomesConfirmados: conf.map(c => c.nome),
+    minhaSituacao: minha ? minha.status : null,
+    minhaPosicaoEspera: minha && minha.status === 'espera'
+      ? esp.findIndex(c => c.atletaId === atletaId) + 1 : null,
+    presencaMarcada: !!(minha && minha.presencaEm)
+  };
+}
+function validarTreinao(d) {
+  const titulo = A.texto(d.titulo, 100);
+  const dataHora = A.texto(d.dataHora, 16);
+  const local = A.texto(d.local, 160);
+  if (titulo.length < 3) return { erro: 'Informe o título do treinão.' };
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dataHora) || isNaN(Date.parse(dataHora)))
+    return { erro: 'Data/hora inválida.' };
+  if (local.length < 3) return { erro: 'Informe o local / ponto de encontro.' };
+  const vagas = d.vagas === '' || d.vagas == null ? 0 : Math.round(+d.vagas);
+  if (!(vagas >= 0 && vagas <= 5000)) return { erro: 'Vagas precisa ser 0 (sem limite) ou até 5000.' };
+  return { dados: { titulo, dataHora, local, vagas,
+    distancias: A.texto(d.distancias, 80), ritmo: A.texto(d.ritmo, 80),
+    descricao: A.texto(d.descricao, 500) } };
+}
+
+const treinoes = A.comAtleta(async (req, res, db, atleta) => {
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  const doc = await docTreinoes();
+  const agora = agoraBR();
+  const proximos = doc.treinoes
+    .filter(t => t.dataHora >= agora.slice(0, 10) + 'T00:00')
+    .sort((a, b) => a.dataHora.localeCompare(b.dataHora));
+  if (req.method === 'GET')
+    return res.json({ ok: true, treinoes: proximos.map(t => treinaoParaAtleta(t, atleta.id)) });
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  if (!(await limiteEscrita(atleta.id)))
+    return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
+  const t = doc.treinoes.find(x => x.id === String(d.treinoId || ''));
+  if (!t) return res.status(404).json({ erro: 'Treinão não encontrado.' });
+  t.confirmacoes = t.confirmacoes || [];
+  if (d.acao === 'confirmar') {
+    if (t.status !== 'ativo') return res.status(400).json({ erro: 'Este treinão foi cancelado.' });
+    if (t.dataHora < agora) return res.status(400).json({ erro: 'Este treinão já aconteceu.' });
+    if (t.confirmacoes.some(c => c.atletaId === atleta.id))
+      return res.json({ ok: true, treinao: treinaoParaAtleta(t, atleta.id), jaConfirmado: true });
+    const lotado = t.vagas > 0 && confirmadosDe(t).length >= t.vagas;
+    t.confirmacoes.push({ atletaId: atleta.id, nome: atleta.apelido || atleta.nome,
+      nomeCompleto: atleta.nome, numero: atleta.numero || '',
+      telefone: atleta.telefone || '', email: atleta.email || '',
+      status: lotado ? 'espera' : 'confirmado',
+      confirmadoEm: new Date().toISOString(), presencaEm: null });
+  } else if (d.acao === 'cancelar') {
+    const antes = t.confirmacoes.length;
+    const minha = t.confirmacoes.find(c => c.atletaId === atleta.id);
+    if (minha && minha.presencaEm)
+      return res.status(400).json({ erro: 'Sua presença já foi marcada neste treinão.' });
+    t.confirmacoes = t.confirmacoes.filter(c => c.atletaId !== atleta.id);
+    if (t.confirmacoes.length === antes)
+      return res.status(404).json({ erro: 'Você não estava confirmado neste treinão.' });
+    promoverEspera(t);
+  } else return res.status(400).json({ erro: 'Ação inválida.' });
+  t.atualizadoEm = new Date().toISOString();
+  await salvarDocTreinoes(doc);
+  return res.json({ ok: true, treinao: treinaoParaAtleta(t, atleta.id) });
+});
+
+// ADM: criar/editar/cancelar treinão, ver confirmados (com contato) e
+// marcar presença na lista ou pelo QR da carteirinha (NPR-CARD:<token>).
+const treinoes_adm = async (req, res) => {
+  try {
+    if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    const doc = await docTreinoes();
+    if (req.method === 'GET') {
+      const lista = doc.treinoes.slice()
+        .sort((a, b) => b.dataHora.localeCompare(a.dataHora))
+        .map(t => ({ ...t,
+          confirmados: confirmadosDe(t).length, espera: esperaDe(t).length,
+          presencas: (t.confirmacoes || []).filter(c => c.presencaEm).length }));
+      return res.json({ ok: true, treinoes: lista });
+    }
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    if (d.acao === 'criar') {
+      const v = validarTreinao(d);
+      if (v.erro) return res.status(400).json({ erro: v.erro });
+      if (doc.treinoes.length >= 200) return res.status(400).json({ erro: 'Limite de treinões atingido.' });
+      const novo = { id: crypto.randomUUID(), ...v.dados, status: 'ativo',
+        confirmacoes: [], criadoEm: new Date().toISOString(), atualizadoEm: new Date().toISOString() };
+      doc.treinoes.push(novo);
+      await salvarDocTreinoes(doc);
+      return res.status(201).json({ ok: true, treinao: novo });
+    }
+    const t = doc.treinoes.find(x => x.id === String(d.treinoId || ''));
+    if (!t) return res.status(404).json({ erro: 'Treinão não encontrado.' });
+    t.confirmacoes = t.confirmacoes || [];
+    if (d.acao === 'editar') {
+      const v = validarTreinao(d);
+      if (v.erro) return res.status(400).json({ erro: v.erro });
+      Object.assign(t, v.dados);
+      promoverEspera(t);
+    } else if (d.acao === 'cancelar') {
+      t.status = 'cancelado';
+    } else if (d.acao === 'reativar') {
+      t.status = 'ativo'; promoverEspera(t);
+    } else if (d.acao === 'presenca') {
+      let atletaId = String(d.atletaId || '');
+      if (!atletaId && d.codigo) {
+        const codigo = String(d.codigo).trim().replace(/^NPR-CARD:/i, '');
+        const ref = codigo ? await A.kv.getJson(A.chaveCartao(codigo)) : null;
+        const dono = ref ? await A.atletaPorId(ref.id) : null;
+        if (!dono || dono.cardToken !== codigo)
+          return res.status(404).json({ ok: false, erro: 'QR/código não reconhecido. Use o QR da carteirinha do atleta.' });
+        atletaId = dono.id;
+      }
+      const conf = t.confirmacoes.find(c => c.atletaId === atletaId);
+      if (!conf) return res.status(404).json({ ok: false,
+        erro: 'Este atleta não confirmou presença neste treinão. Peça para confirmar na Área do Atleta ou marque pela lista se ele estiver nela.' });
+      if (conf.status !== 'confirmado')
+        return res.status(409).json({ ok: false, erro: conf.nome + ' está na lista de espera (sem vaga).' });
+      if (conf.presencaEm)
+        return res.json({ ok: true, jaMarcado: true, nome: conf.nome, presencaEm: conf.presencaEm,
+          aviso: '⚠️ Presença de ' + conf.nome + ' já marcada.' });
+      conf.presencaEm = new Date().toISOString();
+      t.atualizadoEm = new Date().toISOString();
+      await salvarDocTreinoes(doc);
+      return res.json({ ok: true, jaMarcado: false, nome: conf.nome, presencaEm: conf.presencaEm });
+    } else if (d.acao === 'remover-confirmacao') {
+      const antes = t.confirmacoes.length;
+      t.confirmacoes = t.confirmacoes.filter(c => c.atletaId !== String(d.atletaId || ''));
+      if (t.confirmacoes.length === antes) return res.status(404).json({ erro: 'Confirmação não encontrada.' });
+      promoverEspera(t);
+    } else return res.status(400).json({ erro: 'Ação inválida.' });
+    t.atualizadoEm = new Date().toISOString();
+    await salvarDocTreinoes(doc);
+    return res.json({ ok: true, treinao: { ...t,
+      confirmados: confirmadosDe(t).length, espera: esperaDe(t).length,
+      presencas: t.confirmacoes.filter(c => c.presencaEm).length } });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
 module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
   'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
   'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
   'exportar-dados': exportar_dados, 'excluir-conta': excluir_conta,
-  'treinos': treinos, 'desafio': desafio, 'desafio-adm': desafio_adm };
+  'treinos': treinos, 'desafio': desafio, 'desafio-adm': desafio_adm,
+  'treinoes': treinoes, 'treinoes-adm': treinoes_adm };

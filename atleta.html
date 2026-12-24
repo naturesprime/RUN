@@ -160,6 +160,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="evolucao">📈 Minha Evolução</button>
     <button data-tela="treinos">📓 Meus Treinos</button>
     <button data-tela="desafio">🏆 Desafio do Mês</button>
+    <button data-tela="treinoes">👥 Treinão da Equipe</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -404,6 +405,12 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <div class="card tela oculto" id="tela-desafio">
      <h2>🏆 Desafio do Mês</h2>
      <div id="desafioConteudo" class="sub">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-treinoes">
+     <h2>👥 Treinão da Equipe</h2>
+     <p class="sub">Treinos gratuitos da equipe. Confirme sua presença e, no dia, mostre o QR da sua carteirinha no ponto de encontro.</p>
+     <div id="treinoesConteudo" class="sub">Carregando…</div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -1172,13 +1179,52 @@ async function carregarDesafio(){
 }
 
 
+// ===== Treinão da Equipe (confirmação gratuita, servidor) =====
+const fmtDataHoraTreinao=v=>{if(!v)return"—";const[d,h]=String(v).split("T");
+ return dataBR(d)+(h?" às "+h.slice(0,5):"")};
+async function carregarTreinoes(){
+ const j=await api("/api/atleta/treinoes");
+ const box=$("#treinoesConteudo");
+ if(!j.treinoes.length){box.innerHTML='<div class="aviso">Nenhum treinão marcado no momento. Fique de olho — a equipe anuncia o próximo treinão aqui! 🏃</div>';return}
+ box.innerHTML=j.treinoes.map(t=>{
+  const cancelado=t.status!=="ativo";
+  const vagas=t.vagas?(t.vagasRestantes>0?t.vagasRestantes+" vaga(s) restante(s) de "+t.vagas:"Lotado — lista de espera aberta"):"Sem limite de vagas";
+  let acao="";
+  if(cancelado)acao='<span class="badge red">Treinão cancelado</span>';
+  else if(t.presencaMarcada)acao='<span class="badge ok">✅ Presença marcada</span>';
+  else if(t.minhaSituacao==="confirmado")acao='<span class="badge ok">✅ Você está confirmado(a)</span> '
+   +'<button class="btn ghost sm" type="button" data-treinao-cancelar="'+esc(t.id)+'">Cancelar minha presença</button>';
+  else if(t.minhaSituacao==="espera")acao='<span class="badge">⏳ Você está na lista de espera (posição '+esc(t.minhaPosicaoEspera)+')</span> '
+   +'<button class="btn ghost sm" type="button" data-treinao-cancelar="'+esc(t.id)+'">Sair da lista de espera</button>';
+  else acao='<button class="btn" type="button" data-treinao-confirmar="'+esc(t.id)+'">'
+   +(t.vagas&&!t.vagasRestantes?"Entrar na lista de espera":"✅ Confirmar presença")+"</button>";
+  return '<div class="item"><h3>'+esc(t.titulo)+'</h3><div class="meta">'
+   +"📅 "+esc(fmtDataHoraTreinao(t.dataHora))+" · 📍 "+esc(t.local)
+   +(t.distancias?"<br>🏃 Distância(s): "+esc(t.distancias):"")
+   +(t.ritmo?" · Ritmo/nível: "+esc(t.ritmo):"")
+   +"<br>👥 "+t.confirmados+" confirmado(s)"+(t.espera?" · "+t.espera+" na espera":"")+" · "+esc(vagas)
+   +(t.descricao?"<br>"+esc(t.descricao):"")
+   +(t.nomesConfirmados.length?"<br><strong>Quem vai:</strong> "+t.nomesConfirmados.map(esc).join(", "):"")
+   +'</div><p style="margin:12px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'+acao+"</p></div>";
+ }).join("")+'<p class="erro" id="treinoesErro"></p>';
+ const agir=async(acao,id)=>{
+  try{await api("/api/atleta/treinoes",{method:"POST",body:JSON.stringify({acao,treinoId:id})});
+   await carregarTreinoes();}
+  catch(e){const el=$("#treinoesErro");if(el)el.textContent=e.message;else alert(e.message)}
+ };
+ box.querySelectorAll("[data-treinao-confirmar]").forEach(b=>b.onclick=()=>agir("confirmar",b.dataset.treinaoConfirmar));
+ box.querySelectorAll("[data-treinao-cancelar]").forEach(b=>{b.onclick=()=>{
+  if(confirm("Cancelar sua presença neste treinão?"))agir("cancelar",b.dataset.treinaoCancelar)}});
+}
+
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
  if(tela==="evolucao")carregarInscricoesEvolucao();
  if(tela==="treinos")carregarTreinos().catch(e=>{$("#treinosResumo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio")
+ if(tela==="treinoes")carregarTreinoes().catch(e=>{$("#treinoesConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{

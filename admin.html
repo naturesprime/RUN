@@ -335,6 +335,98 @@ async function carregarDesafioAdm(){
  }catch(e){box.textContent="Não consegui carregar o desafio atual. Recarregue a página logado."}
 }
 
+// ---- Treinões da Equipe (ADM) ----
+let TRN={lista:[],editando:null};
+async function trnApi(body){
+ const r=await fetch("/api/atleta/treinoes-adm",body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+ const j=await r.json().catch(()=>({}));return{ok:r.ok,j};
+}
+async function trnCarregar(){
+ const box=$("#trnLista");if(!box)return;
+ if(!ONLINE){box.innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para gerenciar os treinões.");return}
+ const{ok,j}=await trnApi(null);
+ if(!ok){box.innerHTML=vazio("Não consegui carregar os treinões. Recarregue a página logado.");return}
+ TRN.lista=j.treinoes||[];trnRender();
+}
+function trnRender(){
+ const box=$("#trnLista");if(!box)return;
+ if(!TRN.lista.length){box.innerHTML=vazio("Nenhum treinão criado ainda. Crie o primeiro no formulário acima. 🏃");return}
+ box.innerHTML=TRN.lista.map(t=>{
+  const conf=(t.confirmacoes||[]).filter(c=>c.status==="confirmado");
+  const esp=(t.confirmacoes||[]).filter(c=>c.status==="espera");
+  const linha=c=>`<tr><td><strong>${esc(c.nomeCompleto||c.nome)}</strong>${c.numero?`<br><span class="sub">${esc(c.numero)}</span>`:""}</td>
+   <td>${esc(c.telefone||"—")}${c.email?`<br><span class="sub">${esc(c.email)}</span>`:""}</td>
+   <td>${c.presencaEm?`<span class="badge ok">✅ ${esc(fdataHora(c.presencaEm))}</span>`
+     :c.status==="confirmado"?`<button class="btn ghost sm" type="button" onclick="trnPresenca('${t.id}','${c.atletaId}')">Marcar presença</button>`
+     :`<span class="badge warn">lista de espera</span>`}</td>
+   <td><button class="btn ghost sm" type="button" onclick="trnRemover('${t.id}','${c.atletaId}')">Remover</button></td></tr>`;
+  return `<div class="chart" style="margin-bottom:16px">
+   <h3 style="margin-top:0">👥 ${esc(t.titulo)} ${t.status!=="ativo"?'<span class="badge red">cancelado</span>':'<span class="badge ok">ativo</span>'}</h3>
+   <p class="sub">📅 ${esc(fdataHora(String(t.dataHora).replace("T"," ")))} · 📍 ${esc(t.local)}
+   ${t.distancias?" · 🏃 "+esc(t.distancias):""}${t.ritmo?" · "+esc(t.ritmo):""}
+   <br>${t.confirmados} confirmado(s)${t.vagas?" de "+t.vagas+" vagas":" (sem limite)"} · ${t.espera} na espera · ${t.presencas} presença(s) marcada(s)
+   ${t.descricao?"<br>"+esc(t.descricao):""}</p>
+   <p style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn ghost sm" type="button" onclick="trnEditar('${t.id}')">Editar</button>
+    ${t.status==="ativo"
+      ?`<button class="btn ghost sm" type="button" onclick="trnAcao('cancelar','${t.id}')">Cancelar treinão</button>`
+      :`<button class="btn ghost sm" type="button" onclick="trnAcao('reativar','${t.id}')">Reativar</button>`}
+   </p>
+   <form onsubmit="return trnPresencaCodigo(event,'${t.id}')" style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+    <input name="codigo" placeholder="Cole o código do QR da carteirinha do atleta" style="flex:1;min-width:240px">
+    <button class="btn sm" type="submit">Marcar presença pelo QR</button>
+   </form>
+   ${conf.length||esp.length?`<div class="tw"><table><tr><th>Atleta</th><th>Contato</th><th>Presença</th><th></th></tr>
+    ${conf.map(linha).join("")}${esp.map(linha).join("")}</table></div>`
+    :'<p class="sub">Ninguém confirmou ainda.</p>'}
+  </div>`;
+ }).join("");
+}
+async function trnAcao(acao,treinoId){
+ if(acao==="cancelar"&&!confirm("Cancelar este treinão? Os atletas verão o cancelamento na Área do Atleta."))return;
+ const{ok,j}=await trnApi({acao,treinoId});
+ if(ok){toast(acao==="cancelar"?"Treinão cancelado":"Treinão reativado ✅");trnCarregar()}
+ else toast(j.erro||"Erro ao salvar.");
+}
+function trnEditar(id){
+ const t=TRN.lista.find(x=>x.id===id);if(!t)return;
+ TRN.editando=id;
+ const f=$("#formTreinao");if(!f)return;
+ f.elements.titulo.value=t.titulo;f.elements.dataHora.value=t.dataHora;
+ f.elements.local.value=t.local;f.elements.distancias.value=t.distancias||"";
+ f.elements.ritmo.value=t.ritmo||"";f.elements.vagas.value=t.vagas||"";
+ f.elements.descricao.value=t.descricao||"";
+ $("#trnFormTitulo").textContent="✏️ Editar treinão";
+ $("#trnBtnSalvar").textContent="Salvar alterações";
+ $("#trnBtnNovo").style.display="";
+ window.scrollTo(0,0);
+}
+function trnNovo(){
+ TRN.editando=null;
+ const f=$("#formTreinao");if(f)f.reset();
+ $("#trnFormTitulo").textContent="➕ Novo treinão";
+ $("#trnBtnSalvar").textContent="Criar treinão";
+ $("#trnBtnNovo").style.display="none";
+}
+async function trnPresenca(treinoId,atletaId){
+ const{ok,j}=await trnApi({acao:"presenca",treinoId,atletaId});
+ if(ok){toast(j.aviso||("✅ Presença de "+j.nome+" marcada"));trnCarregar()}
+ else toast(j.erro||"Erro ao marcar presença.");
+}
+async function trnPresencaCodigo(e,treinoId){
+ e.preventDefault();
+ const codigo=new FormData(e.target).get("codigo");
+ const{ok,j}=await trnApi({acao:"presenca",treinoId,codigo});
+ if(ok){toast(j.aviso||("✅ Presença de "+j.nome+" marcada"));e.target.reset();trnCarregar()}
+ else toast(j.erro||"Código não reconhecido.");
+ return false;
+}
+async function trnRemover(treinoId,atletaId){
+ if(!confirm("Remover esta confirmação? Se houver lista de espera, a vaga passa para o próximo."))return;
+ const{ok,j}=await trnApi({acao:"remover-confirmacao",treinoId,atletaId});
+ if(ok){toast("Confirmação removida");trnCarregar()}else toast(j.erro||"Erro ao remover.");
+}
+
 const MENUS=[
  ["dashboard","Visão geral","Resumo da equipe, eventos, inscrições e financeiro","◈"],
  ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
@@ -342,6 +434,7 @@ const MENUS=[
  ["inscricoes","Inscrições","Atletas inscritos por evento, pagamentos e exportações","✎"],
  ["checkin","Check-in QR","Retirada de kit e presença na tenda pelo QR do atleta","📷"],
  ["desafio","Desafio do Mês","Desafio mensal de km da equipe na Área do Atleta","🏆"],
+ ["treinoes","Treinões da Equipe","Treinões gratuitos com confirmação de presença e lista de espera","👥"],
  ["financeiro","Financeiro","Recebido, pendente e relação de pagamentos","R$"],
  ["mercadopago","Pagamentos","Mercado Pago: Pix/cartão, aprovados, pendentes, rejeitados","▣"],
  ["comprovantes","Comprovantes","Comprovantes registrados nas inscrições","▤"],
@@ -354,7 +447,7 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
 let tela="dashboard",editando=null;
 $("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
 $("#collapse").onclick=()=>$("#side").classList.toggle("mini");
@@ -798,6 +891,46 @@ desafio(){
  };
 },
 
+treinoes(){
+ $ ("#view").innerHTML=`
+ <div class="chart" style="max-width:720px;margin-bottom:18px">
+  <h3 id="trnFormTitulo">➕ Novo treinão</h3>
+  <p class="sub">Treinão gratuito: o atleta confirma presença em <strong>👥 Treinão da Equipe</strong> na Área do Atleta. Se lotar, entra na lista de espera e sobe automaticamente quando alguém cancelar. No dia, marque a presença na lista abaixo ou pelo QR da carteirinha do atleta.</p>
+  ${ONLINE?"":'<p class="sub"><strong>Abra o painel pelo endereço da Vercel, logado</strong>, para criar treinões.</p>'}
+  <form id="formTreinao">
+   <label>Título<input name="titulo" required maxlength="100" placeholder="Ex.: Treinão de sábado — Parque da Cidade"></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:200px">Data e hora<input name="dataHora" type="datetime-local" required></label>
+    <label style="flex:1;min-width:160px">Vagas (vazio = sem limite)<input name="vagas" type="number" min="0" max="5000" step="1" placeholder="Ex.: 50"></label>
+   </div>
+   <label>Local / ponto de encontro<input name="local" required maxlength="160" placeholder="Ex.: Entrada principal do Parque da Cidade"></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:180px">Distância(s)<input name="distancias" maxlength="80" placeholder="Ex.: 5 km e 10 km"></label>
+    <label style="flex:1;min-width:180px">Ritmo / nível<input name="ritmo" maxlength="80" placeholder="Ex.: Todos os ritmos"></label>
+   </div>
+   <label>Descrição (opcional)<input name="descricao" maxlength="500" placeholder="Ex.: Leve água e chegue 15 min antes para o aquecimento."></label>
+   <p class="erro" id="trnErro" style="color:#C0392B;min-height:20px"></p>
+   <p style="display:flex;gap:10px;flex-wrap:wrap">
+    <button class="btn" type="submit" id="trnBtnSalvar">Criar treinão</button>
+    <button class="btn ghost" type="button" id="trnBtnNovo" style="display:none" onclick="trnNovo()">Cancelar edição</button>
+   </p>
+  </form>
+ </div>
+ <div id="trnLista"><p class="sub">Carregando treinões…</p></div>`;
+ trnCarregar();
+ $("#formTreinao").onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(e.target);
+  const dados={titulo:f.get("titulo"),dataHora:f.get("dataHora"),local:f.get("local"),
+   distancias:f.get("distancias"),ritmo:f.get("ritmo"),
+   vagas:f.get("vagas")===""?"":+f.get("vagas"),descricao:f.get("descricao")};
+  const{ok,j}=await trnApi(TRN.editando
+   ?{acao:"editar",treinoId:TRN.editando,...dados}
+   :{acao:"criar",...dados});
+  if(ok){toast(TRN.editando?"Treinão atualizado ✅":"Treinão criado 👥");trnNovo();trnCarregar()}
+  else $("#trnErro").textContent=j.erro||"Erro ao salvar o treinão.";
+ };
+},
 patrocinadores(){
  garantirPatrocinadores();
  const linhas=DB.patrocinadores.map(p=>`<tr><td>${p.imagem?`<img src="${esc(p.imagem)}" alt="" style="width:44px;height:44px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">`:""}<strong>${esc(p.nome)}</strong></td><td>${p.instagram?`<a href="${esc(p.link||"#")}" target="_blank" rel="noopener">${esc(p.instagram)}</a>`:"—"}</td><td>${esc(p.descricao||"")}</td><td><button class="btn ghost" onclick="removerPatrocinador('${p.id}')">Remover</button></td></tr>`).join("");
