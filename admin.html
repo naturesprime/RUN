@@ -132,7 +132,7 @@ async function carregarPropostas(){
  try{
   const r=await fetch("/api/patrocinio");const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(d.erro||"erro");
-  const lista=d.propostas||[];
+  const lista=d.propostas||[];window._propostasPat=lista;
   if(!lista.length){box.innerHTML='<p class="sub">Nenhuma proposta recebida ainda. Elas chegam pelo botão “Quero patrocinar” do site.</p>';return}
   const rot={nova:"Nova",lida:"Lida",contatada:"Contatada","aceita-aguardando-pagamento":"Aceita — aguardando pagamento",paga:"Paga (1ª mensalidade)","aceita-pagamento-recusado":"Aceita — pagamento recusado",reembolsada:"Reembolsada"};
   box.innerHTML=`<div class="tw"><table><tr><th>Data</th><th>Nome / Empresa</th><th>Contato</th><th>Proposta</th><th>Status</th><th></th></tr>${
@@ -157,6 +157,99 @@ async function removerProposta(id){
  const r=await fetch("/api/patrocinio",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
  if(r.ok){toast("Proposta removida");carregarPropostas()}else toast("Erro ao remover a proposta");
 }
+
+// ---- Área do Patrocinador (acessos, contrato, benefícios, vencimentos) ----
+let PAT_AREA=[];
+async function patApi(acao,opcoes){const r=await fetch("/api/patrocinio?acao="+acao,opcoes||{});const d=await r.json().catch(()=>({}));return{ok:r.ok,d}}
+function patVencBadge(pv){if(!pv)return '<span class="badge ok">sem mensalidade em aberto</span>';
+ const rot=pv.situacao==="vencida"?"vencida em ":pv.situacao==="vencendo"?"vence em ":"próxima vence em ";
+ return `<span class="badge ${pv.situacao==="vencida"?"red":pv.situacao==="vencendo"?"warn":"ok"}">${rot}${fdata(pv.vencimento)} · ${brl(pv.valor)}</span>`}
+async function carregarAreaPatrocinador(){
+ const box=document.getElementById("areaPatrocinador");if(!box)return;
+ if(!ONLINE){box.innerHTML='<p class="sub">Abra o painel pelo endereço da Vercel, logado, para gerenciar os acessos.</p>';return}
+ const{ok,d}=await patApi("adm-lista");
+ if(!ok){box.innerHTML='<p class="sub">Não consegui carregar os patrocinadores agora.</p>';return}
+ PAT_AREA=d.patrocinadores||[];
+ const vencendo=PAT_AREA.filter(p=>p.ativo&&p.proximoVencimento&&p.proximoVencimento.situacao!=="em-dia");
+ box.innerHTML=(vencendo.length?`<div class="aviso" style="margin-bottom:12px"><strong>⏰ Mensalidades vencendo/vencidas:</strong> ${vencendo.map(p=>esc(p.empresa)+" ("+fdata(p.proximoVencimento.vencimento)+")").join(", ")}</div>`:"")
+ +(PAT_AREA.length?PAT_AREA.map(p=>{const ben=(p.contrato&&p.contrato.beneficios)||[];const ent=ben.filter(b=>b.status==="entregue").length;
+   return `<div class="card" style="margin:0 0 12px"><strong>${esc(p.empresa)}</strong> <span class="sub">${esc(p.nome)} · ${esc(p.email)}</span>
+   ${p.ativo?"":'<span class="badge red">acesso desativado</span>'} ${patVencBadge(p.proximoVencimento)}
+   <div class="sub" style="margin:6px 0">Benefícios entregues: ${ent}/${ben.length} · Cliques no site: ${(p.cliques&&p.cliques.total)||0} · Último acesso: ${p.ultimoLoginEm?esc(fdataHora(p.ultimoLoginEm)):"nunca"}</div>
+   <button class="btn ghost" onclick="patDetalhe('${p.id}')">Gerenciar</button>
+   <div id="patdet-${p.id}"></div></div>`}).join("")
+  :'<p class="sub">Nenhum acesso de patrocinador criado ainda. Crie abaixo: o patrocinador entra em patrocinador.html com e-mail e senha temporária.</p>');
+}
+function patDetalhe(id){
+ const p=PAT_AREA.find(x=>x.id===id);const box=document.getElementById("patdet-"+id);if(!p||!box)return;
+ if(box.innerHTML){box.innerHTML="";return}
+ const c=p.contrato||{};const ben=c.beneficios||[];
+ box.innerHTML=`<div style="margin-top:14px">
+ <h3>Contrato</h3>
+ <form id="patcontrato-${id}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+  <label>Mensalidade (R$)<input name="valorMensal" type="number" step="0.01" min="1" value="${c.valorMensal||400}"></label>
+  <label>Início<input name="periodoInicio" type="date" value="${esc(c.periodoInicio||"")}"></label>
+  <label>Fim<input name="periodoFim" type="date" value="${esc(c.periodoFim||"")}"></label>
+  <label>Dia do vencimento<input name="diaVencimento" type="number" min="1" max="31" value="${c.diaVencimento||10}"></label>
+  <button class="btn">Salvar contrato</button></form>
+ <h3>Benefícios entregues</h3>
+ ${ben.map(b=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+   <span>${b.status==="entregue"?"✅":"⏳"} ${esc(b.titulo)}${b.entregueEm?' <span class="sub">('+fdata(b.entregueEm)+')</span>':""}</span>
+   <button class="btn ghost" onclick="patOperacao('${id}',{operacao:'beneficio-marcar',beneficioId:'${b.id}',entregue:${b.status!=="entregue"}})">${b.status==="entregue"?"Desmarcar":"Marcar entregue"}</button>
+   <button class="btn ghost" onclick="if(confirm('Remover este benefício?'))patOperacao('${id}',{operacao:'beneficio-remover',beneficioId:'${b.id}'})">Remover</button></div>`).join("")||'<p class="sub">Nenhum benefício.</p>'}
+ <form id="patben-${id}" style="display:flex;gap:8px;flex-wrap:wrap"><input name="titulo" placeholder="Novo benefício (ex.: story de agradecimento)" required style="flex:1;min-width:220px;padding:10px"><button class="btn ghost">Adicionar benefício</button></form>
+ <h3>Pagamentos / mensalidades</h3>
+ ${(p.pagamentos||[]).map(pg=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+   <span>${esc(pg.referencia||"")} · ${esc(pg.descricao||"Mensalidade")} · <strong>${brl(pg.valor)}</strong> · ${esc(pg.origem||"")}</span>
+   <span class="badge ${pg.status==="pago"?"ok":pg.status==="recusado"?"red":"warn"}">${esc(pg.status)}</span>
+   ${String(pg.id).startsWith("pg-")?`<button class="btn ghost" onclick="patOperacao('${id}',{operacao:'pagamento-marcar',pagamentoId:'${pg.id}',pago:${pg.status!=="pago"}})">${pg.status==="pago"?"Marcar pendente":"Marcar pago"}</button>
+   <button class="btn ghost" onclick="if(confirm('Remover este registro?'))patOperacao('${id}',{operacao:'pagamento-remover',pagamentoId:'${pg.id}'})">Remover</button>`:""}</div>`).join("")||'<p class="sub">Nenhum pagamento registrado.</p>'}
+ <form id="patpag-${id}" style="display:flex;gap:8px;flex-wrap:wrap">
+  <input name="referencia" type="month" required style="padding:10px">
+  <input name="valor" type="number" step="0.01" min="1" value="${c.valorMensal||400}" style="width:120px;padding:10px">
+  <input name="descricao" placeholder="Descrição (opcional)" style="flex:1;min-width:160px;padding:10px">
+  <button class="btn ghost">Registrar mensalidade paga</button></form>
+ <h3>Acesso</h3>
+ <div style="display:flex;gap:8px;flex-wrap:wrap">
+  <button class="btn ghost" onclick="if(confirm('Gerar nova senha temporária? A atual deixa de valer.'))patOperacao('${id}',{operacao:'resetar-senha'})">Nova senha temporária</button>
+  <button class="btn ghost" onclick="patOperacao('${id}',{operacao:'dados',ativo:${!p.ativo}})">${p.ativo?"Desativar acesso":"Reativar acesso"}</button>
+  <button class="btn ghost" onclick="patRemover('${id}')">Remover acesso</button>
+ </div><div id="patsen-${id}"></div></div>`;
+ document.getElementById("patcontrato-"+id).onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
+  patOperacao(id,{operacao:"contrato",valorMensal:+f.get("valorMensal"),periodoInicio:f.get("periodoInicio"),periodoFim:f.get("periodoFim"),diaVencimento:+f.get("diaVencimento")})};
+ document.getElementById("patben-"+id).onsubmit=e=>{e.preventDefault();patOperacao(id,{operacao:"beneficio-adicionar",titulo:new FormData(e.target).get("titulo")})};
+ document.getElementById("patpag-"+id).onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
+  patOperacao(id,{operacao:"pagamento-registrar",referencia:f.get("referencia"),valor:+f.get("valor"),descricao:f.get("descricao"),pago:true})};
+}
+async function patOperacao(id,corpo){
+ const{ok,d}=await patApi("adm-atualizar",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,...corpo})});
+ if(!ok){toast(d.erro||"Erro ao atualizar");return}
+ toast("Patrocinador atualizado");
+ await carregarAreaPatrocinador();patDetalhe(id);
+ if(d.senhaTemporaria){const el=document.getElementById("patsen-"+id);
+  if(el)el.innerHTML=`<div class="aviso" style="margin-top:10px"><strong>Senha temporária (mostrada uma vez):</strong> <code>${esc(d.senhaTemporaria)}</code><br>Passe ao patrocinador por um canal seguro. Ele troca no primeiro acesso em patrocinador.html.</div>`}
+}
+async function patRemover(id){
+ if(!confirm("Remover o acesso deste patrocinador? Contrato e registros desta área serão apagados."))return;
+ const{ok,d}=await patApi("adm-remover",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
+ if(ok){toast("Acesso removido");carregarAreaPatrocinador()}else toast(d.erro||"Erro ao remover");
+}
+async function patCriar(e){
+ e.preventDefault();const f=new FormData(e.target);
+ const corpo={nome:f.get("nome"),empresa:f.get("empresa"),email:f.get("email"),instagram:f.get("instagram"),
+  link:f.get("link"),siteId:f.get("siteId"),propostaId:f.get("propostaId"),
+  valorMensal:+f.get("valorMensal")||400,periodoInicio:f.get("periodoInicio"),periodoFim:f.get("periodoFim"),
+  diaVencimento:+f.get("diaVencimento")||10};
+ const{ok,d}=await patApi("adm-criar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(corpo)});
+ const box=document.getElementById("patCriado");
+ if(!ok){box.innerHTML=`<div class="aviso">${esc(d.erro||"Erro ao criar acesso")}</div>`;return}
+ e.target.reset();await carregarAreaPatrocinador();
+ box.innerHTML=`<div class="aviso"><strong>Acesso criado para ${esc(d.patrocinador.empresa)}.</strong><br>
+  Endereço: <code>https://natures-prime-run.vercel.app/patrocinador.html</code><br>
+  E-mail: <code>${esc(d.patrocinador.email)}</code>${d.senhaTemporaria?`<br>Senha temporária (mostrada uma vez): <code>${esc(d.senhaTemporaria)}</code>`:""}<br>
+  Passe por um canal seguro; ele troca a senha no primeiro acesso.</div>`;
+}
+
 function removerPatrocinador(id){if(!confirm("Remover este patrocinador?"))return;DB.patrocinadores=DB.patrocinadores.filter(p=>p.id!==id);save();ir("patrocinadores")}
 function mostrarLogin(){
  const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(245,247,243,.96);display:flex;align-items:center;justify-content:center;z-index:99";
@@ -1493,11 +1586,31 @@ patrocinadores(){
  <input name="imagem" placeholder="URL da imagem/logo (opcional)" style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
  <input name="descricao" placeholder="Descrição (opcional)" style="width:100%;margin-bottom:8px;padding:10px;box-sizing:border-box">
  <button class="btn">Cadastrar</button></form></div>`
+ +`<div class="card"><h2 style="margin-top:0">Área do Patrocinador — acessos e contratos</h2>
+ <p class="sub">Cada patrocinador entra em <strong>patrocinador.html</strong> com e-mail e senha próprios e vê só o contrato, benefícios, pagamentos e cliques dele. Mensalidade vencendo aparece aqui.</p>
+ <div id="areaPatrocinador"><p class="sub">Carregando…</p></div>
+ <h3>Criar acesso de patrocinador</h3>
+ <form id="fpatacesso" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">
+  <input name="nome" placeholder="Nome do contato" required style="padding:10px">
+  <input name="empresa" placeholder="Empresa" required style="padding:10px">
+  <input name="email" type="email" placeholder="E-mail do acesso" required style="padding:10px">
+  <input name="instagram" placeholder="@instagram (opcional)" style="padding:10px">
+  <input name="link" placeholder="Link da empresa (opcional)" style="padding:10px">
+  <select name="siteId" style="padding:10px"><option value="">Cartão no site (cliques): nenhum</option>${DB.patrocinadores.map(x=>`<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join("")}</select>
+  <select name="propostaId" style="padding:10px"><option value="">Proposta paga no site: nenhuma</option>${(window._propostasPat||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.empresa)} — ${esc(x.status)}</option>`).join("")}</select>
+  <input name="valorMensal" type="number" step="0.01" min="1" value="400" title="Mensalidade (R$)" style="padding:10px">
+  <input name="periodoInicio" type="date" title="Início do período" style="padding:10px">
+  <input name="periodoFim" type="date" title="Fim do período" style="padding:10px">
+  <input name="diaVencimento" type="number" min="1" max="31" value="10" title="Dia do vencimento" style="padding:10px">
+  <button class="btn">Criar acesso (senha temporária)</button></form>
+ <div id="patCriado"></div></div>`
  +`<div class="card"><h2 style="margin-top:0">Propostas recebidas pelo site</h2><div id="propostasPatrocinio"><p class="sub">Carregando…</p></div></div>`;
  $("#fpat").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const ig=(f.get("instagram")||"").trim();
   DB.patrocinadores.push({id:"pat-"+Date.now(),nome:f.get("nome").trim(),instagram:ig,link:ig?"https://www.instagram.com/"+ig.replace(/^@/,"")+"/":"",descricao:(f.get("descricao")||"").trim(),imagem:(f.get("imagem")||"").trim()});
   save();toast("Patrocinador cadastrado");ir("patrocinadores")};
  carregarPropostas();
+ $("#fpatacesso").onsubmit=patCriar;
+ carregarAreaPatrocinador();
 },
 relatorios(){
  $("#view").innerHTML=`<div class="card"><h2 style="margin-top:0">Exportar CSV</h2>

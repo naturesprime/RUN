@@ -646,18 +646,18 @@ fetch(location.hostname.endsWith("github.io")?"https://natures-prime-run.vercel.
         <span class="news-tag">Patrocinador</span>
         <h3>Nature's Prime</h3>
         <p>Loja de suplementos, vitaminas, ômega 3 e creatina.</p>
-        <a class="btn btn-green btn-sm" href="https://loja.naturesprime.com.br/" target="_blank" rel="noopener">Visitar a loja</a>
-        <a class="btn btn-green btn-sm" href="https://www.instagram.com/naturesprimeoficial/" target="_blank" rel="noopener">@naturesprimeoficial</a>
+        <a class="btn btn-green btn-sm" data-patrocinador="pat-naturesprime" href="https://loja.naturesprime.com.br/" target="_blank" rel="noopener">Visitar a loja</a>
+        <a class="btn btn-green btn-sm" data-patrocinador="pat-naturesprime" href="https://www.instagram.com/naturesprimeoficial/" target="_blank" rel="noopener">@naturesprimeoficial</a>
       </article>
       <article class="sponsor-card">
         <img class="sponsor-logo" src="assets/img/patrocinador-salomaoocar.svg" alt="Salomão Car" width="84" height="84" loading="lazy">
         <span class="news-tag">Patrocinador</span>
         <h3>Salomão Car</h3>
         <p>Parceiro da equipe Nature's Prime Run.</p>
-        <a class="btn btn-green btn-sm" href="https://www.instagram.com/salomaoocar/" target="_blank" rel="noopener">@salomaoocar</a>
+        <a class="btn btn-green btn-sm" data-patrocinador="pat-salomaoocar" href="https://www.instagram.com/salomaoocar/" target="_blank" rel="noopener">@salomaoocar</a>
       </article>
     </div>
-    <p style="margin-top:18px"><button class="btn btn-blue" type="button" id="btnPatrocinar">Quero patrocinar</button></p>
+    <p style="margin-top:18px"><button class="btn btn-blue" type="button" id="btnPatrocinar">Quero patrocinar</button> <a class="btn btn-blue" href="https://natures-prime-run.vercel.app/patrocinador.html">Área do patrocinador</a></p>
   </section>
 
   <!-- ================= SUPPORT ================= -->
@@ -1003,5 +1003,19 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
 })();
 </script>
 <script src="pwa.js" defer></script>
+
+<script>
+// Contagem simples e honesta de cliques no cartão do patrocinador
+// (sem dado pessoal; só o id do cartão). Alimenta a Área do Patrocinador.
+document.querySelectorAll('[data-patrocinador]').forEach(function(a){
+  a.addEventListener('click',function(){
+    try{
+      var base=location.hostname.endsWith('github.io')?'https://natures-prime-run.vercel.app':'';
+      fetch(base+'/api/patrocinio?acao=clique',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:a.getAttribute('data-patrocinador')}),keepalive:true}).catch(function(){});
+    }catch(e){}
+  });
+});
+</script>
 </body>
 </html>

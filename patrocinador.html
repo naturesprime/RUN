@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Área do Patrocinador — Nature's Prime Run</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#00713A">
+<link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
+<meta name="description" content="Área do Patrocinador da Nature's Prime Run: contrato, benefícios entregues, pagamentos e números da equipe.">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+:root{--bg:#F5F7F3;--line:#E8ECE5;--txt:#171A18;--mut:#5A635A;--grn:#8BCB35;--grnd:#57851F;--shadow:0 2px 10px rgba(23,26,24,.05),0 1px 3px rgba(23,26,24,.04)}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);min-height:100vh}
+a{color:var(--grnd);font-weight:600}.wrap{max-width:980px;margin:0 auto;padding:20px 16px 56px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;box-shadow:var(--shadow)}
+.logo{font-weight:900;letter-spacing:.04em;font-size:19px}.logo em{color:var(--grnd);font-style:normal}.top .sp{flex:1}
+.btn{display:inline-block;padding:12px 20px;border:0;border-radius:10px;background:var(--grn);color:#171A18;font-weight:800;font-size:15px;cursor:pointer;text-decoration:none;text-align:center}
+.btn:hover{background:#7AB82C}.btn.ghost{background:#fff;border:1px solid var(--line);color:var(--txt)}.btn.sm{padding:8px 14px;font-size:13px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:18px;box-shadow:var(--shadow)}
+h1{font-size:26px;margin:18px 0 4px}h2{font-size:19px;margin:0 0 14px}.sub{color:var(--mut)}.erro{color:#C0392B;font-weight:650;min-height:20px}.ok{color:var(--grnd);font-weight:650}
+label{display:grid;gap:6px;font-size:13px;font-weight:650;color:#3E463E;margin-bottom:12px}
+input{padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--txt);font:inherit;width:100%}
+input:focus{outline:none;border-color:var(--grn);box-shadow:0 0 0 3px rgba(139,203,53,.22)}
+.login{max-width:420px;margin:36px auto 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px}
+.stat b{font-size:26px;display:block}.stat span{color:var(--mut);font-size:13px}
+.item{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;background:#fff}
+.item h3{margin:0 0 6px;font-size:16px}.meta{color:var(--mut);font-size:14px;line-height:1.55}
+.badge{display:inline-block;padding:3px 11px;border-radius:999px;font-weight:800;font-size:12.5px;background:#FDF6E3;color:#8A6210;border:1px solid #EFE0B8}
+.badge.ok{background:#EDF6DE;color:var(--grnd);border-color:#CFE8AC}.badge.red{background:#FDECEA;color:#B03A2E;border-color:#F3C6C0}.badge.grey{background:#F5F7F3;color:#3E463E;border-color:var(--line)}
+.aviso{background:#FDF6E3;border:1px solid #EFE0B8;border-radius:14px;padding:14px 16px;font-size:14px;line-height:1.55;margin:14px 0}
+.aviso.verde{background:#EDF6DE;border-color:#CFE8AC}
+table{width:100%;border-collapse:collapse;font-size:14.5px}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}.tw{overflow-x:auto}
+.oculto{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <span class="logo">NATURE'S <em>PRIME</em> RUN</span>
+    <span class="sp"></span>
+    <a class="btn ghost sm" href="index.html#patrocinadores">Site da equipe</a>
+    <button class="btn ghost sm oculto" id="btnSair" type="button">Sair</button>
+  </div>
+
+  <section id="telaLogin" class="card login oculto">
+    <h1 style="margin-top:0">Área do Patrocinador</h1>
+    <p class="sub">Acompanhe seu contrato, benefícios entregues, pagamentos e os números da equipe. O acesso é criado pela equipe Nature's Prime Run.</p>
+    <form id="flogin">
+      <label>E-mail do acesso<input type="email" name="email" autocomplete="username" required placeholder="voce@empresa.com.br"></label>
+      <label>Senha<input type="password" name="senha" autocomplete="current-password" required></label>
+      <p class="erro" id="elogin" role="alert"></p>
+      <button class="btn" style="width:100%">Entrar</button>
+    </form>
+    <p class="sub" style="font-size:13px">Esqueceu a senha? Fale com a equipe para gerar uma nova senha temporária.</p>
+  </section>
+
+  <main id="telaPainel" class="oculto"></main>
+</div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const brl=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const fdata=d=>{if(!d)return"—";const s=String(d).slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.split("-").reverse().join("/"):"—"};
+const fmes=r=>{if(!/^\d{4}-\d{2}$/.test(String(r||"")))return r||"—";const[a,m]=r.split("-");return m+"/"+a};
+let DADOS=null;
+
+async function api(acao,opcoes){
+  const r=await fetch("/api/patrocinio?acao="+acao,opcoes||{});
+  const d=await r.json().catch(()=>({}));
+  return {ok:r.ok,status:r.status,d};
+}
+async function carregar(){
+  const {ok,d}=await api("eu");
+  if(!ok){$("#telaLogin").classList.remove("oculto");$("#telaPainel").classList.add("oculto");$("#btnSair").classList.add("oculto");return}
+  DADOS=d;render();
+}
+function render(){
+  const p=DADOS.patrocinador,e=DADOS.equipe||{},c=p.contrato||{};
+  const ben=c.beneficios||[],entregues=ben.filter(b=>b.status==="entregue").length;
+  const pv=p.proximoVencimento;
+  const cliquesMes=(p.cliques&&p.cliques.porMes)||{};
+  const mesAtual=new Date().toISOString().slice(0,7);
+  $("#telaLogin").classList.add("oculto");
+  $("#btnSair").classList.remove("oculto");
+  const painel=$("#telaPainel");painel.classList.remove("oculto");
+  painel.innerHTML=`
+  <h1>Olá, ${esc(p.nome)} 👋</h1>
+  <p class="sub">${esc(p.empresa)}${p.instagram?" · "+esc(p.instagram):""} — obrigado por apoiar a Nature's Prime Run.</p>
+  ${p.trocarSenha?`<div class="aviso"><strong>Troque sua senha temporária</strong> no fim desta página, para uma senha só sua.</div>`:""}
+  ${pv&&pv.situacao!=="em-dia"?`<div class="aviso ${pv.situacao==="vencida"?"":"verde"}"><strong>${pv.situacao==="vencida"?"Mensalidade vencida":"Mensalidade vencendo"}:</strong> ${brl(pv.valor)} referente a ${esc(fmes(pv.referencia))}, vencimento em ${esc(fdata(pv.vencimento))}. Qualquer dúvida, fale com a equipe.</div>`:""}
+  <div class="stats" style="margin-top:18px">
+    <div class="stat"><b>${e.atletasCadastrados==null?"—":e.atletasCadastrados}</b><span>atletas cadastrados na plataforma</span></div>
+    <div class="stat"><b>${e.inscricoes??"—"}</b><span>inscrições registradas</span></div>
+    <div class="stat"><b>${e.eventosPublicados??"—"}</b><span>eventos publicados</span></div>
+    <div class="stat"><b>${(p.cliques&&p.cliques.total)||0}</b><span>cliques no seu cartão/link no site (${cliquesMes[mesAtual]||0} este mês)</span></div>
+    <div class="stat"><b>${entregues}/${ben.length}</b><span>benefícios entregues</span></div>
+  </div>
+
+  <section class="card"><h2>Seu contrato</h2>
+    <div class="meta">
+      Mensalidade: <strong>${brl(c.valorMensal)}</strong> · vencimento todo dia <strong>${c.diaVencimento||"—"}</strong><br>
+      Período: ${esc(fdata(c.periodoInicio))} a ${esc(fdata(c.periodoFim))}<br>
+      ${pv?`Próxima mensalidade: <strong>${brl(pv.valor)}</strong> (${esc(fmes(pv.referencia))}), vence em <strong>${esc(fdata(pv.vencimento))}</strong> — <span class="badge ${pv.situacao==="vencida"?"red":pv.situacao==="vencendo"?"":"ok"}">${pv.situacao==="vencida"?"vencida":pv.situacao==="vencendo"?"vencendo":"em dia"}</span>`
+        :"Nenhuma mensalidade em aberto no período do contrato. ✅"}
+    </div>
+  </section>
+
+  <section class="card"><h2>Benefícios combinados</h2>
+    ${ben.length?ben.map(b=>`<div class="item"><h3>${b.status==="entregue"?"✅":"⏳"} ${esc(b.titulo)}</h3>
+      <div class="meta"><span class="badge ${b.status==="entregue"?"ok":""}">${b.status==="entregue"?"Entregue":"Pendente"}</span>
+      ${b.entregueEm?" · entregue em "+esc(fdata(b.entregueEm)):""}${b.nota?"<br>"+esc(b.nota):""}</div></div>`).join("")
+      :'<p class="sub">Nenhum benefício cadastrado ainda. A equipe registra aqui cada entrega combinada.</p>'}
+  </section>
+
+  <section class="card"><h2>Pagamentos</h2>
+    ${(p.pagamentos||[]).length?`<div class="tw"><table><tr><th>Referência</th><th>Descrição</th><th>Origem</th><th>Valor</th><th>Status</th></tr>
+      ${p.pagamentos.map(pg=>`<tr><td>${esc(fmes(pg.referencia))}</td><td>${esc(pg.descricao||"Mensalidade")}${pg.pagoEm?"<br><span class=\"sub\">pago em "+esc(fdata(pg.pagoEm))+"</span>":""}</td>
+      <td>${esc(pg.origem||"—")}</td><td><strong>${brl(pg.valor)}</strong></td>
+      <td><span class="badge ${pg.status==="pago"?"ok":pg.status==="recusado"?"red":""}">${pg.status==="pago"?"Pago":pg.status==="recusado"?"Recusado":"Pendente"}</span></td></tr>`).join("")}
+      </table></div>`
+      :'<p class="sub">Nenhum pagamento registrado ainda.</p>'}
+  </section>
+
+  <section class="card"><h2>Trocar senha</h2>
+    <form id="fsenha" style="max-width:420px">
+      <label>Senha atual<input type="password" name="senhaAtual" autocomplete="current-password" required></label>
+      <label>Nova senha (mínimo 8 caracteres)<input type="password" name="senhaNova" autocomplete="new-password" required minlength="8"></label>
+      <p class="erro" id="esenha" role="alert"></p><p class="ok" id="oksenha"></p>
+      <button class="btn">Trocar senha</button>
+    </form>
+  </section>
+  <p class="sub" style="font-size:13px;margin-top:16px">Os números da equipe são contagens reais da plataforma, sem dados pessoais de atletas. Cliques contam aberturas do seu link no cartão de patrocinadores do site.</p>`;
+  $("#fsenha").onsubmit=async ev=>{
+    ev.preventDefault();const f=new FormData(ev.target);
+    const {ok,d}=await api("trocar-senha",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({senhaAtual:f.get("senhaAtual"),senhaNova:f.get("senhaNova")})});
+    if(ok){$("#esenha").textContent="";$("#oksenha").textContent="Senha trocada ✅";ev.target.reset();DADOS.patrocinador.trocarSenha=false;setTimeout(render,800)}
+    else{$("#oksenha").textContent="";$("#esenha").textContent=d.erro||"Não foi possível trocar a senha."}
+  };
+}
+$("#flogin").onsubmit=async ev=>{
+  ev.preventDefault();const f=new FormData(ev.target);
+  const {ok,d}=await api("login",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({email:f.get("email"),senha:f.get("senha")})});
+  if(ok){$("#elogin").textContent="";carregar()}
+  else $("#elogin").textContent=d.erro||"Não foi possível entrar.";
+};
+$("#btnSair").onclick=async()=>{await api("logout",{method:"POST"});location.reload()};
+carregar();
+</script>
+</body>
+</html>

@@ -28,11 +28,14 @@ function lerCorpo(req) {
   });
 }
 const texto = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+const pat = require('./_patrocinador');
 
 module.exports = async (req, res) => {
   seg.headers(res); cors(req, res);
   try {
     if (req.method === 'OPTIONS') return res.status(204).end();
+    const acao = new URL(req.url, 'https://x').searchParams.get('acao') || '';
+    if (acao) return await rotasPatrocinador(req, res, acao);
 
     if (req.method === 'POST') {
       const b = await lerCorpo(req);
@@ -172,3 +175,186 @@ module.exports = async (req, res) => {
     return res.status(500).json({ erro: 'Não foi possível concluir agora. Tente novamente em instantes.' });
   }
 };
+
+// ---- Área do Patrocinador (?acao=...), sem função serverless nova ----
+// Login/sessão próprios (api/_patrocinador.js). ADM gerencia acessos,
+// contrato, benefícios e mensalidades; patrocinador vê só o dele.
+async function rotasPatrocinador(req, res, acao) {
+  const { ler } = require('./_store');
+  if (acao === 'clique' && req.method === 'POST') {
+    const b = await lerCorpo(req);
+    const id = texto(b && b.id, 64);
+    if (!pat.ID_OK.test(id)) return res.status(400).json({ erro: 'Dados inválidos.' });
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const chaveRate = 'patrocinador-clique-rate/' + crypto.createHash('sha256').update(ip + '|' + id).digest('hex').slice(0, 32);
+    const agora = Date.now();
+    const rate = await kv.getJson(chaveRate);
+    const janela = rate && rate.inicio > agora - 3600000 ? rate : { inicio: agora, total: 0 };
+    if (janela.total >= 20) return res.json({ ok: true }); // excesso: ignora sem erro
+    janela.total += 1; await kv.putJson(chaveRate, janela);
+    const cliques = await pat.registrarClique(id);
+    if (!cliques) return res.status(404).json({ erro: 'Patrocinador não encontrado.' });
+    return res.json({ ok: true });
+  }
+  if (acao === 'login' && req.method === 'POST') {
+    const b = await lerCorpo(req);
+    const email = pat.emailNorm(b && b.email);
+    const senha = String((b && b.senha) || '');
+    if (!email || !senha) return res.status(400).json({ erro: 'Informe e-mail e senha.' });
+    const tent = await kv.getJson(pat.chaveTentativas(email));
+    if (tent && tent.bloqueadoAte > Date.now())
+      return res.status(429).json({ erro: 'Muitas tentativas. Aguarde 15 minutos e tente de novo.' });
+    const p = await pat.porEmail(email);
+    const ok = p && p.ativo !== false && p.senhaHash && pat.conferirSenha(senha, p.senhaHash);
+    if (!ok) {
+      const t = tent && tent.ultima > Date.now() - pat.BLOQUEIO_MS ? tent : { total: 0 };
+      t.total = (t.total || 0) + 1; t.ultima = Date.now();
+      if (t.total >= pat.MAX_TENTATIVAS) { t.bloqueadoAte = Date.now() + pat.BLOQUEIO_MS; t.total = 0; }
+      await kv.putJson(pat.chaveTentativas(email), t);
+      return res.status(401).json({ erro: 'E-mail ou senha incorretos.' });
+    }
+    await kv.delChave(pat.chaveTentativas(email));
+    p.ultimoLoginEm = new Date().toISOString();
+    await pat.salvar(p);
+    const token = await pat.criarSessao(p.id);
+    res.setHeader('Set-Cookie', pat.cookieSessao(token));
+    return res.json({ ok: true, trocarSenha: !!p.trocarSenha });
+  }
+  if (acao === 'logout' && req.method === 'POST') {
+    await pat.revogarSessao(req);
+    res.setHeader('Set-Cookie', pat.cookieLimpo());
+    return res.json({ ok: true });
+  }
+  if (acao === 'eu' && req.method === 'GET') {
+    const p = await pat.daSessao(req);
+    if (!p) return res.status(401).json({ erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+    const db = await ler();
+    return res.json({ patrocinador: pat.visao(p, db, await pat.cliquesDe(p.id)),
+      equipe: await pat.numerosEquipe(db) });
+  }
+  if (acao === 'trocar-senha' && req.method === 'POST') {
+    const p = await pat.daSessao(req);
+    if (!p) return res.status(401).json({ erro: 'Sessão inválida ou expirada. Faça login novamente.' });
+    const b = await lerCorpo(req);
+    if (!pat.conferirSenha(String((b && b.senhaAtual) || ''), p.senhaHash))
+      return res.status(401).json({ erro: 'Senha atual incorreta.' });
+    const nova = String((b && b.senhaNova) || '');
+    if (nova.length < 8) return res.status(400).json({ erro: 'A nova senha precisa de pelo menos 8 caracteres.' });
+    p.senhaHash = pat.hashSenha(nova); p.trocarSenha = false;
+    await pat.salvar(p);
+    await pat.revogarSessoes(p.id, pat.tokenDoCookie(req));
+    return res.json({ ok: true });
+  }
+
+  // Daqui pra baixo: só ADM logado. Patrocinador/atleta não entram.
+  if (!acao.startsWith('adm-')) return res.status(404).json({ erro: 'Ação não encontrada.' });
+  if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao ADM.' });
+  const db = await ler();
+
+  if (acao === 'adm-lista' && req.method === 'GET') {
+    const todos = await pat.listarTodos();
+    const lista = [];
+    for (const p of todos) lista.push(pat.visao(p, db, await pat.cliquesDe(p.id)));
+    return res.json({ patrocinadores: lista, equipe: await pat.numerosEquipe(db) });
+  }
+  if (acao === 'adm-criar' && req.method === 'POST') {
+    const b = await lerCorpo(req);
+    if (!b) return res.status(400).json({ erro: 'Dados inválidos.' });
+    const nome = texto(b.nome, 120), empresa = texto(b.empresa, 160) || nome;
+    const email = pat.emailNorm(b.email);
+    if (nome.length < 2) return res.status(400).json({ erro: 'Informe o nome do contato.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ erro: 'Informe um e-mail válido para o acesso.' });
+    if (await pat.porEmail(email)) return res.status(409).json({ erro: 'Já existe acesso com esse e-mail.' });
+    const senhaDigitada = String(b.senha || '');
+    if (senhaDigitada && senhaDigitada.length < 8)
+      return res.status(400).json({ erro: 'Senha inicial com pelo menos 8 caracteres, ou deixe em branco para gerar.' });
+    const temporaria = senhaDigitada ? null : pat.senhaTemporaria();
+    const contrato = pat.contratoPadrao();
+    if (+b.valorMensal > 0) contrato.valorMensal = Math.round(+b.valorMensal * 100) / 100;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.periodoInicio || ''))) contrato.periodoInicio = b.periodoInicio;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.periodoFim || ''))) contrato.periodoFim = b.periodoFim;
+    if (+b.diaVencimento >= 1 && +b.diaVencimento <= 31) contrato.diaVencimento = +b.diaVencimento;
+    const p = {
+      id: pat.novoId('pat-'), nome, empresa, email,
+      instagram: texto(b.instagram, 60), link: texto(b.link, 300),
+      descricao: texto(b.descricao, 300),
+      siteId: pat.ID_OK.test(String(b.siteId || '')) ? String(b.siteId) : '',
+      propostaId: pat.ID_OK.test(String(b.propostaId || '')) ? String(b.propostaId) : '',
+      ativo: true, senhaHash: pat.hashSenha(senhaDigitada || temporaria),
+      trocarSenha: !senhaDigitada, contrato, pagamentos: [],
+      criadoEm: new Date().toISOString(), ultimoLoginEm: null
+    };
+    await pat.salvar(p);
+    // Senha temporária aparece só nesta resposta, uma vez, no painel ADM.
+    return res.status(201).json({ ok: true, patrocinador: pat.visao(p, db, null), senhaTemporaria: temporaria });
+  }
+  if (acao === 'adm-atualizar' && req.method === 'PATCH') {
+    const b = await lerCorpo(req);
+    if (!b || !pat.ID_OK.test(String(b.id || ''))) return res.status(400).json({ erro: 'Dados inválidos.' });
+    const p = await pat.porId(b.id);
+    if (!p) return res.status(404).json({ erro: 'Patrocinador não encontrado.' });
+    p.contrato = p.contrato || pat.contratoPadrao();
+    p.contrato.beneficios = p.contrato.beneficios || [];
+    p.pagamentos = p.pagamentos || [];
+    let senhaTemporaria = null;
+    const op = String(b.operacao || '');
+    if (op === 'dados') {
+      if (texto(b.nome, 120).length >= 2) p.nome = texto(b.nome, 120);
+      if (texto(b.empresa, 160)) p.empresa = texto(b.empresa, 160);
+      p.instagram = texto(b.instagram, 60); p.link = texto(b.link, 300);
+      p.descricao = texto(b.descricao, 300);
+      if (pat.ID_OK.test(String(b.siteId || '')) || b.siteId === '') p.siteId = String(b.siteId || '');
+      if (pat.ID_OK.test(String(b.propostaId || '')) || b.propostaId === '') p.propostaId = String(b.propostaId || '');
+      if (typeof b.ativo === 'boolean') { p.ativo = b.ativo; if (!b.ativo) await pat.revogarSessoes(p.id); }
+    } else if (op === 'contrato') {
+      if (+b.valorMensal > 0) p.contrato.valorMensal = Math.round(+b.valorMensal * 100) / 100;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.periodoInicio || '')) || b.periodoInicio === '') p.contrato.periodoInicio = String(b.periodoInicio || '');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.periodoFim || '')) || b.periodoFim === '') p.contrato.periodoFim = String(b.periodoFim || '');
+      if (+b.diaVencimento >= 1 && +b.diaVencimento <= 31) p.contrato.diaVencimento = +b.diaVencimento;
+    } else if (op === 'beneficio-adicionar') {
+      const titulo = texto(b.titulo, 200);
+      if (titulo.length < 3) return res.status(400).json({ erro: 'Descreva o benefício.' });
+      p.contrato.beneficios.push({ id: pat.novoId('ben-'), titulo, status: 'pendente', entregueEm: null, nota: texto(b.nota, 300) });
+    } else if (op === 'beneficio-marcar') {
+      const ben = p.contrato.beneficios.find(x => x.id === b.beneficioId);
+      if (!ben) return res.status(404).json({ erro: 'Benefício não encontrado.' });
+      ben.status = b.entregue ? 'entregue' : 'pendente';
+      ben.entregueEm = b.entregue ? new Date().toISOString() : null;
+      if (b.nota !== undefined) ben.nota = texto(b.nota, 300);
+    } else if (op === 'beneficio-remover') {
+      p.contrato.beneficios = p.contrato.beneficios.filter(x => x.id !== b.beneficioId);
+    } else if (op === 'pagamento-registrar') {
+      const referencia = /^\d{4}-\d{2}$/.test(String(b.referencia || '')) ? b.referencia : new Date().toISOString().slice(0, 7);
+      const valor = +b.valor > 0 ? Math.round(+b.valor * 100) / 100 : p.contrato.valorMensal;
+      p.pagamentos.push({ id: pat.novoId('pg-'), referencia, valor,
+        status: b.pago === false ? 'pendente' : 'pago',
+        pagoEm: b.pago === false ? null : new Date().toISOString(),
+        criadoEm: new Date().toISOString(),
+        descricao: texto(b.descricao, 200) || ('Mensalidade ' + referencia),
+        origem: texto(b.origem, 60) || 'Registro da equipe' });
+    } else if (op === 'pagamento-marcar') {
+      const pg = p.pagamentos.find(x => x.id === b.pagamentoId);
+      if (!pg) return res.status(404).json({ erro: 'Pagamento não encontrado.' });
+      pg.status = b.pago ? 'pago' : 'pendente';
+      pg.pagoEm = b.pago ? new Date().toISOString() : null;
+    } else if (op === 'pagamento-remover') {
+      p.pagamentos = p.pagamentos.filter(x => x.id !== b.pagamentoId);
+    } else if (op === 'resetar-senha') {
+      senhaTemporaria = pat.senhaTemporaria();
+      p.senhaHash = pat.hashSenha(senhaTemporaria); p.trocarSenha = true;
+      await pat.revogarSessoes(p.id);
+    } else {
+      return res.status(400).json({ erro: 'Operação inválida.' });
+    }
+    await pat.salvar(p);
+    return res.json({ ok: true, patrocinador: pat.visao(p, db, await pat.cliquesDe(p.id)), senhaTemporaria });
+  }
+  if (acao === 'adm-remover' && req.method === 'DELETE') {
+    const b = await lerCorpo(req);
+    const p = b && await pat.porId(String(b.id || ''));
+    if (!p) return res.status(404).json({ erro: 'Patrocinador não encontrado.' });
+    await pat.remover(p);
+    return res.json({ ok: true });
+  }
+  return res.status(405).json({ erro: 'metodo' });
+}
