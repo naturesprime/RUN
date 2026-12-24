@@ -78,6 +78,11 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
 .check-hora{flex:0 0 auto;background:#EDF6DE;color:var(--grnd);border:1px solid #CFE8AC;border-radius:999px;padding:3px 10px;font-weight:900;font-size:13px;white-space:nowrap}
 .alimento-toggle{display:flex;gap:12px;align-items:center;background:#FDF6E3;border:1px solid #EFE0B8;border-radius:14px;padding:14px 16px;cursor:pointer;font-size:15px}
 .alimento-toggle input{width:26px;height:26px;flex:0 0 26px;accent-color:#57851F}
+.evo-grafico{width:100%;height:auto;background:#FFFFFF;border:1px solid var(--line);border-radius:14px}
+.evo-legenda{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13.5px;color:var(--mut);margin-top:8px}
+.evo-legenda i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.evo-item{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.evo-item .info{flex:1;min-width:180px}
 @media print{body{background:#FFFFFF}.top,.menu,h1,.sub,#authBox,.nao-imprimir{display:none!important}.layout{grid-template-columns:1fr}.card{border:0;box-shadow:none;margin:0;padding:0}.tela{display:none!important}.tela.imprimir{display:block!important}}
 </style>
 </head>
@@ -146,6 +151,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="pace">🏃 Calculadora de Pace</button>
     <button data-tela="treino">📋 Plano de Treino</button>
     <button data-tela="checklist">✅ Checklist de Prova</button>
+    <button data-tela="evolucao">📈 Minha Evolução</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -306,6 +312,43 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <div class="aviso">⚠️ <strong>Regra de ouro: nada novo no dia da prova</strong> — nem tênis, nem roupa, nem comida, nem gel. Use só o que você já testou nos treinos. E leve <strong>documento com foto + QR de check-in</strong> (está em Minhas inscrições).</div>
      <div id="checklistResumo"></div>
      <div id="checklistResultado"></div>
+    </div>
+
+    <div class="card tela oculto" id="tela-evolucao">
+     <h2>📈 Minha Evolução</h2>
+     <p class="sub nao-imprimir">Registre seus tempos de prova e veja seu progresso, seus recordes pessoais (RP) e a previsão para outras distâncias.</p>
+     <div class="aviso nao-imprimir">ℹ️ <strong>Registro pessoal:</strong> os tempos ficam salvos <strong>neste aparelho</strong> (não vão para o servidor) e são os que você mesmo informa. Os resultados oficiais do Circuito Anapolino ainda não são ligados automaticamente à sua conta — você pode registrar aqui o tempo que fez em cada etapa.</div>
+     <div class="nao-imprimir">
+      <label>Usar uma inscrição passada sua (opcional — preenche prova, data e distância)
+       <select id="evoInscricao"><option value="">— escolher —</option></select></label>
+      <div class="grid">
+       <label>Nome da prova<input id="evoProva" type="text" placeholder="Ex.: Circuito Anapolino — Etapa 8"></label>
+       <label>Data da prova<input id="evoData" type="date"></label>
+       <label class="grande">Distância (km)<input id="evoDist" type="number" inputmode="decimal" min="0" step="0.1" value="5"></label>
+       <div>
+        <label style="margin-bottom:6px">Seu tempo (h : min : seg)</label>
+        <div class="tempo3">
+         <label>Horas<input id="evoH" type="number" inputmode="numeric" min="0" value="0"></label>
+         <label>Min<input id="evoM" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+         <label>Seg<input id="evoS" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+        </div>
+       </div>
+      </div>
+      <label style="margin-bottom:6px">Distâncias rápidas</label>
+      <div class="opcoes" id="evoDistancias">
+       <button type="button" data-v="3">3 km</button><button type="button" data-v="5">5 km</button>
+       <button type="button" data-v="7">7 km</button><button type="button" data-v="10">10 km</button>
+       <button type="button" data-v="15">15 km</button><button type="button" data-v="21.0975">21 km</button>
+       <button type="button" data-v="42.195">42 km</button>
+      </div>
+      <p class="erro" id="evoErro"></p>
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+       <button class="btn" type="button" id="btnAdicionarTempo">➕ Registrar tempo</button>
+       <button class="btn ghost" type="button" id="btnBaixarEvolucao">⬇️ Baixar resumo (.txt)</button>
+       <button class="btn ghost" type="button" id="btnImprimirEvolucao">🖨️ Imprimir</button>
+      </p>
+     </div>
+     <div id="evoResultado"></div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -804,10 +847,161 @@ $("#btnLimparChecklist").onclick=()=>{
 };
 renderizarChecklist();
 
+
+// ===== Minha Evolução (registro pessoal no navegador, sem backend) =====
+// EVOLUCAO-INICIO
+function evoPace(r){return r.tempoSeg/r.distKm}
+function evoOrdenar(regs){return regs.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))||a.tempoSeg-b.tempoSeg)}
+function evoRecordes(regs){
+ const porDist={};
+ for(const r of regs){
+  const chave=String(Math.round(r.distKm*10)/10);
+  if(!porDist[chave]||r.tempoSeg<porDist[chave].tempoSeg)porDist[chave]=r;
+ }
+ return Object.keys(porDist).map(k=>porDist[k]).sort((a,b)=>a.distKm-b.distKm);
+}
+function evoPrevisoes(regs){
+ // Melhor tempo geral (menor pace) como base da previsão de Riegel.
+ if(!regs.length)return null;
+ const base=regs.slice().sort((a,b)=>evoPace(a)-evoPace(b))[0];
+ return {base:base,alvos:[3,5,7,10,15,21.0975,42.195].map(d=>({distKm:d,tempoSeg:calcRiegel(base.distKm,base.tempoSeg,d)}))};
+}
+function evoRotuloDist(d){return d===21.0975?"21 km":d===42.195?"42 km":String(Math.round(d*10)/10).replace(".",",")+" km"}
+function evoGraficoSvg(regs){
+ const ord=evoOrdenar(regs);
+ if(ord.length<2)return "";
+ const W=640,H=260,padL=56,padR=16,padT=18,padB=38;
+ const paces=ord.map(evoPace);
+ let min=Math.min.apply(null,paces),max=Math.max.apply(null,paces);
+ if(max-min<10){min-=5;max+=5}
+ const x=i=>padL+(W-padL-padR)*(ord.length===1?0.5:i/(ord.length-1));
+ const y=p=>padT+(H-padT-padB)*(1-(p-min)/(max-min));
+ const cores=["#57851F","#2E7D9B","#B7791F","#7B4FA6","#C0392B","#1F7A5C","#44546A"];
+ const dists=[...new Set(ord.map(r=>String(Math.round(r.distKm*10)/10)))];
+ const corDe=r=>cores[dists.indexOf(String(Math.round(r.distKm*10)/10))%cores.length];
+ let svg='<svg class="evo-grafico" viewBox="0 0 '+W+" "+H+'" role="img" aria-label="Gráfico de evolução do pace">';
+ // grade horizontal (pace menor = melhor, fica em cima)
+ for(let g=0;g<=4;g++){
+  const p=min+(max-min)*g/4,yy=y(p);
+  svg+='<line x1="'+padL+'" y1="'+yy+'" x2="'+(W-padR)+'" y2="'+yy+'" stroke="#E8ECE5"/>'
+      +'<text x="'+(padL-8)+'" y="'+(yy+4)+'" font-size="12" fill="#5A635A" text-anchor="end">'+fmtTempo(p)+"</text>";
+ }
+ svg+='<polyline fill="none" stroke="#8BCB35" stroke-width="3" points="'
+   +ord.map((r,i)=>x(i).toFixed(1)+","+y(evoPace(r)).toFixed(1)).join(" ")+'"/>';
+ ord.forEach((r,i)=>{
+  svg+='<circle cx="'+x(i).toFixed(1)+'" cy="'+y(evoPace(r)).toFixed(1)+'" r="6" fill="'+corDe(r)+'" stroke="#FFFFFF" stroke-width="2">'
+      +"<title>"+esc(r.prova||"Prova")+" — "+evoRotuloDist(r.distKm)+" em "+fmtTempo(r.tempoSeg)+" ("+fmtPace(evoPace(r))+")</title></circle>";
+  const dataBr=String(r.data||"").slice(5).split("-").reverse().join("/");
+  svg+='<text x="'+x(i).toFixed(1)+'" y="'+(H-14)+'" font-size="12" fill="#5A635A" text-anchor="middle">'+esc(dataBr)+"</text>";
+ });
+ svg+="</svg>";
+ svg+='<div class="evo-legenda">'+dists.map((d,i)=>'<span><i style="background:'+cores[i%cores.length]+'"></i>'+evoRotuloDist(parseFloat(d))+"</span>").join("")
+     +"<span>Pace por km — quanto mais alto no gráfico, mais rápido.</span></div>";
+ return svg;
+}
+function evoResumoTexto(regs){
+ const ord=evoOrdenar(regs),linhas=["MINHA EVOLUÇÃO — Nature's Prime Run","(registro pessoal, tempos informados pelo atleta)",""];
+ if(!ord.length){linhas.push("Nenhum tempo registrado ainda.");return linhas.join("\n")}
+ linhas.push("RECORDES PESSOAIS (RP):");
+ for(const r of evoRecordes(ord))
+  linhas.push("- "+evoRotuloDist(r.distKm)+": "+fmtTempo(r.tempoSeg)+" ("+fmtPace(evoPace(r))+") — "+(r.prova||"prova")+", "+r.data);
+ const prev=evoPrevisoes(ord);
+ if(prev){
+  linhas.push("","PREVISÃO (Riegel, a partir do melhor pace: "+evoRotuloDist(prev.base.distKm)+" em "+fmtTempo(prev.base.tempoSeg)+"):");
+  for(const a of prev.alvos)linhas.push("- "+evoRotuloDist(a.distKm)+": ~"+fmtTempo(a.tempoSeg));
+ }
+ linhas.push("","TODOS OS REGISTROS:");
+ for(const r of ord)
+  linhas.push("- "+r.data+" · "+(r.prova||"prova")+" · "+evoRotuloDist(r.distKm)+" · "+fmtTempo(r.tempoSeg)+" · "+fmtPace(evoPace(r)));
+ return linhas.join("\n");
+}
+// EVOLUCAO-FIM
+let evoRegs=[];
+try{evoRegs=JSON.parse(localStorage.getItem("npr-minha-evolucao")||"[]");if(!Array.isArray(evoRegs))evoRegs=[]}catch(e){evoRegs=[]}
+function salvarEvolucao(){try{localStorage.setItem("npr-minha-evolucao",JSON.stringify(evoRegs))}catch(e){}}
+function renderizarEvolucao(){
+ const box=$("#evoResultado"),ord=evoOrdenar(evoRegs);
+ if(!ord.length){
+  box.innerHTML='<p class="sub" style="margin-top:16px">Nenhum tempo registrado ainda. Registre sua primeira prova acima — por exemplo, seu tempo na última etapa do Circuito. 🏃</p>';
+  return;
+ }
+ const recordes=evoRecordes(ord),prev=evoPrevisoes(ord);
+ const idsRp=new Set(recordes.map(r=>r.id));
+ let html='<h3 style="margin:20px 0 10px">🏆 Seus recordes pessoais (RP)</h3><div class="stats">'
+  +recordes.map(r=>'<div class="stat"><b>'+fmtTempo(r.tempoSeg)+'</b><span>'+evoRotuloDist(r.distKm)+" · "+fmtPace(evoPace(r))+"<br>"+esc(r.prova||"")+"</span></div>").join("")
+  +"</div>";
+ const graf=evoGraficoSvg(ord);
+ if(graf)html+='<h3 style="margin:22px 0 10px">📈 Evolução do pace</h3>'+graf;
+ if(prev)html+='<h3 style="margin:22px 0 10px">🔮 Previsão para outras distâncias</h3>'
+  +'<p class="sub">Estimativa de Riegel a partir do seu melhor pace ('+evoRotuloDist(prev.base.distKm)+" em "+fmtTempo(prev.base.tempoSeg)+"). É referência, não garantia.</p>"
+  +'<table class="passagens"><tr><th>Distância</th><th>Tempo previsto</th></tr>'
+  +prev.alvos.map(a=>"<tr><td>"+evoRotuloDist(a.distKm)+"</td><td>~"+fmtTempo(a.tempoSeg)+"</td></tr>").join("")+"</table>";
+ html+='<h3 style="margin:22px 0 10px">🗂️ Todos os registros ('+ord.length+")</h3>"
+  +ord.slice().reverse().map(r=>'<div class="item evo-item"><div class="info"><h3>'+esc(r.prova||"Prova")
+    +(idsRp.has(r.id)?' <span class="badge ok">RP</span>':"")+'</h3><div class="meta">'
+    +esc(String(r.data||"").split("-").reverse().join("/"))+" · "+evoRotuloDist(r.distKm)+" · <strong>"+fmtTempo(r.tempoSeg)+"</strong> · "+fmtPace(evoPace(r))
+    +'</div></div><button class="btn ghost sm nao-imprimir" type="button" data-apagar-evo="'+esc(r.id)+'">🗑️ Apagar</button></div>').join("");
+ box.innerHTML=html;
+}
+$("#evoResultado").addEventListener("click",e=>{
+ const b=e.target.closest("button[data-apagar-evo]");if(!b)return;
+ const r=evoRegs.find(x=>x.id===b.dataset.apagarEvo);
+ if(!confirm("Apagar este registro? "+(r?(r.prova||"prova")+" — "+fmtTempo(r.tempoSeg):"")))return;
+ evoRegs=evoRegs.filter(x=>x.id!==b.dataset.apagarEvo);salvarEvolucao();renderizarEvolucao();
+});
+$("#evoDistancias").addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;
+ $("#evoDist").value=b.dataset.v;
+ document.querySelectorAll("#evoDistancias button").forEach(x=>x.classList.toggle("on",x===b));
+});
+$("#btnAdicionarTempo").onclick=()=>{
+ const dist=num("evoDist"),tempo=tempoDe("evoH","evoM","evoS"),data=$("#evoData").value;
+ const prova=$("#evoProva").value.trim().slice(0,90);
+ const erro=$("#evoErro");erro.textContent="";
+ if(!(dist>0))return erro.textContent="Informe a distância da prova.";
+ if(!(tempo>0))return erro.textContent="Informe seu tempo (horas, minutos e segundos).";
+ if(!data)return erro.textContent="Informe a data da prova.";
+ evoRegs.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),
+  prova:prova||"Prova",data:data,distKm:Math.round(dist*1000)/1000,tempoSeg:tempo});
+ salvarEvolucao();renderizarEvolucao();
+ $("#evoH").value=0;$("#evoM").value=0;$("#evoS").value=0;
+};
+$("#btnBaixarEvolucao").onclick=()=>{
+ const blob=new Blob([evoResumoTexto(evoRegs)],{type:"text/plain;charset=utf-8"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download="minha-evolucao-natures-prime-run.txt";a.click();URL.revokeObjectURL(a.href);
+};
+$("#btnImprimirEvolucao").onclick=()=>imprimirTela("tela-evolucao");
+// Inscrições passadas do próprio atleta para preencher o formulário (só os dados dele, via API logada).
+let evoInscricoesCarregadas=false;
+async function carregarInscricoesEvolucao(){
+ if(evoInscricoesCarregadas)return;evoInscricoesCarregadas=true;
+ try{
+  const j=await api("/api/atleta/inscricoes?historico=1");
+  const sel=$("#evoInscricao");
+  (j.inscricoes||[]).forEach((i,idx)=>{
+   const op=document.createElement("option");op.value=String(idx);
+   op.textContent=(i.evento||"Evento")+(i.dataEvento?" — "+String(i.dataEvento).split("-").reverse().join("/"):"")+(i.distancia?" · "+i.distancia:"");
+   op.dataset.prova=i.evento||"";op.dataset.data=i.dataEvento||"";
+   const d=parseFloat(String(i.distancia||"").replace(",","."));
+   if(d>0)op.dataset.dist=d;
+   sel.appendChild(op);
+  });
+ }catch(e){evoInscricoesCarregadas=false}
+}
+$("#evoInscricao").addEventListener("change",e=>{
+ const op=e.target.selectedOptions[0];if(!op||!op.value)return;
+ if(op.dataset.prova)$("#evoProva").value=op.dataset.prova;
+ if(op.dataset.data)$("#evoData").value=op.dataset.data;
+ if(op.dataset.dist)$("#evoDist").value=op.dataset.dist;
+});
+renderizarEvolucao();
+
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist")
+ if(tela==="evolucao")carregarInscricoesEvolucao();
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{
