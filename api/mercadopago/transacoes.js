@@ -27,7 +27,7 @@ module.exports = async (req, res) => {
     for (const [mpPaymentId, ps] of Object.entries(porMp)) if (ps.length > 1)
       duplicados.push({ tipo: 'mesmo-pagamento-mercado-pago-repetido', mpPaymentId, transacoes: ps.map(p => p.id) });
     const c = mp.cfg();
-    return res.json({ ok: true, configurado: !!c.token, webhookConfigurado: !!c.webhookSecret,
+    return res.json({ ok: true, configurado: !!c.token, webhookConfigurado: !!c.webhookSecret, transparenteConfigurado: mp.transparenteConfigurado(),
       resumo: { totalRecebido: soma('Confirmado'), aprovados: conta('Confirmado'),
         pendentes: conta('Pendente'), totalPendente: soma('Pendente'),
         rejeitados: conta('Rejeitado'), reembolsados: conta('Reembolsado') },

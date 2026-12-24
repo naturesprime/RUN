@@ -22,6 +22,8 @@ input,select{padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;font:
 code.copia{display:block;word-break:break-all;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:10px;padding:12px;font-size:12px}
 .badge{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:800;background:#fef3c7;color:#92400e}
 .badge.ok{background:#dcfce7;color:#166534}.badge.red{background:#fee2e2;color:#991b1b}
+.mpfield{padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;min-height:20px}
+.btn:disabled{opacity:.6}
 </style>
 </head>
 <body>
@@ -44,6 +46,17 @@ code.copia{display:block;word-break:break-all;background:#f3f4f6;border:1px soli
    <button type="button" id="mPix" class="on">Pix<br><small>QR Code / Copia e Cola</small></button>
    <button type="button" id="mCartao">Cartão de crédito<br><small>parcelamento conforme a conta</small></button>
   </div>
+  <div id="cartaoBox" style="display:none">
+   <p class="sub" style="font-size:12.5px">Cartão sem sair do site: os dados são digitados nos campos seguros do Mercado Pago e <strong>nunca passam pelo nosso servidor</strong>.</p>
+   <label>Número do cartão<div class="mpfield" id="mpCardNumber"></div></label>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <label>Validade<div class="mpfield" id="mpExpiration"></div></label>
+    <label>CVV<div class="mpfield" id="mpSecurityCode"></div></label>
+   </div>
+   <label>Nome impresso no cartão<input id="mpCardholder" autocomplete="cc-name"></label>
+   <label>Parcelas<select id="mpInstallments"><option value="1">1x</option></select></label>
+   <p class="sub" style="font-size:12.5px">Prefere a página do Mercado Pago? <a href="#" id="cartaoPro">Pagar o cartão por lá</a>.</p>
+  </div>
   <label style="display:flex;gap:10px;align-items:flex-start;font-weight:600;margin:14px 0">
    <input type="checkbox" name="consentimento" required style="width:auto;margin-top:3px">
    <span>Li e aceito a <a href="privacidade.html" target="_blank">Política de Privacidade</a> e os <a href="termos.html" target="_blank">Termos de Uso</a>.</span>
@@ -60,16 +73,55 @@ code.copia{display:block;word-break:break-all;background:#f3f4f6;border:1px soli
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const brl=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-let eventos=[],metodo="pix",transacao=null,timer=null;
+let eventos=[],metodo="pix",transacao=null,timer=null,mpCfg=null,mpJs=null,mpBin="",mpPaymentMethodId="",forcarPro=false;
 const idem=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());
-$("#mPix").onclick=()=>{metodo="pix";$("#mPix").classList.add("on");$("#mCartao").classList.remove("on")};
-$("#mCartao").onclick=()=>{metodo="cartao";$("#mCartao").classList.add("on");$("#mPix").classList.remove("on")};
+function atualizarMetodo(){
+ $("#mPix").classList.toggle("on",metodo==="pix");
+ $("#mCartao").classList.toggle("on",metodo!=="pix");
+ const transp=mpCfg&&mpCfg.transparenteConfigurado&&mpCfg.transparentePublicKey;
+ $("#cartaoBox").style.display=(metodo==="cartao"&&transp&&!forcarPro)?"block":"none";
+ if(metodo==="cartao"&&transp&&!forcarPro)iniciarMpJs();
+}
+$("#mPix").onclick=()=>{metodo="pix";atualizarMetodo()};
+$("#mCartao").onclick=()=>{metodo="cartao";forcarPro=false;atualizarMetodo()};
+$("#cartaoPro").onclick=e=>{e.preventDefault();forcarPro=true;atualizarMetodo();
+ $("#erro").textContent="Ok: ao enviar, você paga o cartão na página segura do Mercado Pago."};
+async function iniciarMpJs(){
+ if(mpJs)return;
+ try{
+  await new Promise((ok,err)=>{const sc=document.createElement("script");
+   sc.src="https://sdk.mercadopago.com/js/v2";sc.onload=ok;sc.onerror=err;document.head.appendChild(sc)});
+  mpJs=new window.MercadoPago(mpCfg.transparentePublicKey,{locale:"pt-BR"});
+  const estilo={height:"20px"};
+  mpJs.fields.create("cardNumber",{placeholder:"0000 0000 0000 0000",style:estilo}).mount("mpCardNumber")
+   .on("binChange",async e=>{mpBin=e.bin||"";await atualizarParcelas()});
+  mpJs.fields.create("expirationDate",{placeholder:"MM/AA",style:estilo}).mount("mpExpiration");
+  mpJs.fields.create("securityCode",{placeholder:"123",style:estilo}).mount("mpSecurityCode");
+ }catch(e){forcarPro=true;atualizarMetodo();
+  $("#erro").textContent="Não foi possível abrir os campos seguros do cartão; você pagará na página do Mercado Pago."}
+}
+async function atualizarParcelas(){
+ const ev=eventos.find(x=>x.id===$("#evento").value);
+ if(!mpJs||!mpBin||!ev)return;
+ try{
+  const pm=await mpJs.getPaymentMethods({bin:mpBin});
+  mpPaymentMethodId=(pm.results&&pm.results[0]&&pm.results[0].id)||"";
+  const inst=await mpJs.getInstallments({amount:String(ev.valor),bin:mpBin,paymentMethodId:mpPaymentMethodId});
+  const opts=(inst[0]&&inst[0].payer_costs)||[];
+  if(opts.length)$("#mpInstallments").innerHTML=opts.map(o=>
+   '<option value="'+o.installments+'">'+esc(o.recommended_message||(o.installments+"x"))+"</option>").join("");
+ }catch(e){}
+}
 function infoEvento(){
  const e=eventos.find(x=>x.id===$("#evento").value);
  $("#eventoInfo").textContent=e?([e.data?e.data.split("-").reverse().join("/"):"",e.horario,e.local,e.cidade].filter(Boolean).join(" · ")+" — "+brl(e.valor)):"";
  $("#distancia").innerHTML='<option value="">Selecione…</option>'+((e&&e.distancias)||[]).map(d=>"<option>"+esc(d)+"</option>").join("");
 }
 async function carregar(){
+ try{mpCfg=await (await fetch("/api/mercadopago/config")).json();
+  if(mpCfg&&mpCfg.transparenteConfigurado)
+   $("#mPix").innerHTML="Pix<br><small>QR Code aqui, sem sair do site</small>";
+ }catch(e){}
  try{
   const d=await (await fetch("/api/dados")).json();
   eventos=(d.eventos||[]).filter(e=>["Publicado","Inscrições abertas"].includes(e.status));
@@ -91,10 +143,27 @@ function mostrarPagamento(r){
   +(r.qrCodeBase64?'<img class="qr" alt="QR Code Pix" src="data:image/png;base64,'+r.qrCodeBase64+'">':"")
   +(r.pixCopiaCola?'<label>Pix Copia e Cola<code class="copia" id="copia">'+esc(r.pixCopiaCola)+'</code></label>'
     +'<button class="btn ghost" onclick="navigator.clipboard.writeText(document.getElementById(\'copia\').textContent);this.textContent=\'Copiado!\'">Copiar código Pix</button>':"")
-  +(r.checkoutUrl?'<p><a class="btn" style="text-align:center;text-decoration:none" href="'+esc(r.checkoutUrl)+'">Pagar no Mercado Pago</a></p>':"")
+  +(r.checkoutUrl?'<p><a class="btn" style="text-align:center;text-decoration:none" href="'+esc(r.checkoutUrl)+'">Pagar pela página do Mercado Pago</a></p>':"")
+  +(r.pixCopiaCola&&!r.checkoutUrl?'<p><button class="btn ghost" type="button" id="btnFallback">Prefere pagar pela página do Mercado Pago?</button></p>'
+    +'<p class="sub" style="font-size:12.5px">Use só uma das opções (QR daqui ou página do Mercado Pago) para não pagar duas vezes.</p>':"")
+  +'<p id="boxRenovar" style="display:none"><button class="btn" type="button" id="btnRenovar">Gerar novo Pix</button></p>'
   +'<p class="sub">Assim que o Mercado Pago confirmar, esta página atualiza sozinha. Guarde o código da transação: <code>'+esc(r.transacaoId)+"</code></p>"
   +'<div id="boxCheckin"></div>';
+ const bf=$("#btnFallback");if(bf)bf.onclick=()=>renovar("checkoutpro",bf);
+ const br=$("#btnRenovar");if(br)br.onclick=()=>renovar("pix",br);
  clearInterval(timer);timer=setInterval(consultar,5000);consultar();
+}
+async function renovar(modo,btn){
+ if(btn){btn.disabled=true;btn.textContent="Gerando…"}
+ try{
+  const r=await fetch("/api/mercadopago/renovar",{method:"POST",
+   headers:{"Content-Type":"application/json","Idempotency-Key":crypto.randomUUID?crypto.randomUUID():String(Date.now())},
+   body:JSON.stringify({transacao:transacao,modo:modo})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.ok)throw new Error(j.erro||"Não foi possível gerar a cobrança.");
+  if(modo==="checkoutpro"&&j.checkoutUrl){location.href=j.checkoutUrl;return}
+  mostrarPagamento(j);
+ }catch(err){alert(err.message);if(btn){btn.disabled=false;btn.textContent="Tentar de novo"}}
 }
 function mostrarCheckin(c){
  const box=$("#boxCheckin");if(!box||!c||!c.codigo||box.dataset.feito)return;box.dataset.feito="1";
@@ -117,13 +186,30 @@ async function consultar(){
   const r=await (await fetch("/api/mercadopago/status?transacao="+encodeURIComponent(transacao))).json();
   const st=$("#st");if(!st||!r.ok)return;
   if(r.status==="Confirmado"){st.textContent="PAGO — inscrição confirmada ✅";st.className="badge ok";clearInterval(timer);mostrarCheckin(r.checkin)}
-  else if(r.status==="Rejeitado"){st.textContent="Pagamento rejeitado — tente novamente ou fale com a organização";st.className="badge red";clearInterval(timer)}
+  else if(r.expirado){st.textContent="Pix expirado — gere um novo abaixo";st.className="badge red";
+   clearInterval(timer);const b=$("#boxRenovar");if(b)b.style.display="block"}
+  else if(r.status==="Rejeitado"){st.textContent="Pagamento rejeitado — gere um novo Pix ou fale com a organização";st.className="badge red";
+   clearInterval(timer);const b=$("#boxRenovar");if(b)b.style.display="block"}
   else st.textContent="Aguardando pagamento…";
  }catch(e){}
 }
 $("#f").onsubmit=async e=>{
  e.preventDefault();$("#erro").textContent="";$("#enviar").disabled=true;$("#enviar").textContent="Gerando cobrança…";
  const d=Object.fromEntries(new FormData(e.target));d.metodo=metodo;
+ const transp=mpCfg&&mpCfg.transparenteConfigurado&&mpCfg.transparentePublicKey;
+ if(metodo==="cartao"&&transp&&!forcarPro){
+  try{
+   if(!mpJs)await iniciarMpJs();
+   const tok=await mpJs.fields.createCardToken({
+    cardholderName:$("#mpCardholder").value.trim(),
+    identificationType:"CPF",identificationNumber:String(d.cpf||"").replace(/\D/g,"")});
+   if(!tok||!tok.id)throw new Error("token");
+   d.metodo="cartao_transparente";d.cardToken=tok.id;
+   d.paymentMethodId=mpPaymentMethodId||(tok.payment_method&&tok.payment_method.id)||"";
+   d.installments=+$("#mpInstallments").value||1;
+  }catch(err){$("#erro").textContent="Confira os dados do cartão (número, validade, CVV e nome) e tente de novo.";
+   $("#enviar").disabled=false;$("#enviar").textContent="Inscrever e pagar";return}
+ }
  try{
   const r=await fetch("/api/mercadopago/criar-inscricao",{method:"POST",
    headers:{"Content-Type":"application/json","Idempotency-Key":idem},body:JSON.stringify(d)});
@@ -137,7 +223,7 @@ $("#f").onsubmit=async e=>{
  if(t){ // retorno do checkout: só consulta a situação real, nunca aprova aqui
   transacao=t;
   try{const r=await (await fetch("/api/mercadopago/status?transacao="+encodeURIComponent(t))).json();
-   if(r.ok){mostrarPagamento({transacaoId:t,numero:r.numero,evento:r.evento,valor:r.valor,metodo:r.metodo,expiraEm:r.expiraEm});return}
+   if(r.ok){mostrarPagamento({transacaoId:t,numero:r.numero,evento:r.evento,valor:r.valor,metodo:r.metodo,expiraEm:r.expiraEm,qrCodeBase64:r.qrCodeBase64,pixCopiaCola:r.pixCopiaCola,checkoutUrl:r.checkoutUrl});return}
   }catch(e){}
  }
  carregar();

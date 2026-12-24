@@ -11,7 +11,13 @@ module.exports = async (req, res) => {
     const db = await ler();
     let reg = (db.pagamentos || []).find(p => p.id === transacao);
     if (!reg) return res.status(404).json({ erro: 'Transação não encontrada.' });
-    if (reg.mpPaymentId && mp.configurado() && reg.status !== 'Confirmado') {
+    if (reg.status !== 'Confirmado' && reg.mpOrderId && mp.transparenteConfigurado()) {
+      try { await mp.sincronizarOrdem(await mp.consultarOrdem(reg.mpOrderId)); } catch (e) { /* mantém último status conhecido */ }
+      const db2 = await ler();
+      reg = (db2.pagamentos || []).find(p => p.id === transacao) || reg;
+      var insc = (db2.inscricoes || []).find(i => i.id === reg.inscricaoId);
+      var evento = (db2.eventos || []).find(e => e.id === reg.eventoId);
+    } else if (reg.mpPaymentId && mp.configurado() && reg.status !== 'Confirmado') {
       try { await mp.sincronizarPagamento(await mp.consultarPagamento(reg.mpPaymentId)); } catch (e) { /* mantém último status conhecido */ }
       const db2 = await ler();
       reg = (db2.pagamentos || []).find(p => p.id === transacao) || reg;
@@ -34,6 +40,10 @@ module.exports = async (req, res) => {
     return res.json({ ok: true, checkin, transacaoId: reg.id, numero: insc && insc.numero,
       evento: evento && evento.nome, valor: reg.valor, metodo: reg.metodo,
       status: reg.status, statusMp: reg.statusMp || null, expiraEm: reg.expiraEm || null,
+      expirado: reg.status !== 'Confirmado' && !!reg.expiraEm && new Date(reg.expiraEm) < new Date(),
+      qrCodeBase64: reg.status === 'Confirmado' ? null : (reg.qrCodeBase64 || null),
+      pixCopiaCola: reg.status === 'Confirmado' ? null : (reg.pixCopiaCola || null),
+      checkoutUrl: reg.checkoutUrl || null, transparente: !!reg.mpOrderId,
       confirmadoEm: reg.confirmadoEm || null });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };

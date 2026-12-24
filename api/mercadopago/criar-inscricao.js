@@ -17,7 +17,12 @@ module.exports = async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
     if (!mp.configurado()) return res.status(501).json({ ok: false, erro: 'Mercado Pago ainda não configurado: falta MERCADOPAGO_ACCESS_TOKEN nas variáveis de ambiente da Vercel (configuração do dono). Nenhuma cobrança foi criada.' });
     const d = await corpo(req);
-    const metodo = d.metodo === 'cartao' ? 'cartao' : 'pix';
+    const metodo = d.metodo === 'cartao_transparente' ? 'cartao_transparente'
+      : d.metodo === 'cartao' ? 'cartao' : 'pix';
+    if (metodo === 'cartao_transparente' && !mp.transparenteConfigurado())
+      return res.status(501).json({ erro: 'Cartão no site ainda não ativado (falta a aplicação Checkout Transparente). Use Pix ou pague pela página do Mercado Pago.' });
+    if (metodo === 'cartao_transparente' && (!/^[A-Za-z0-9_-]{16,80}$/.test(String(d.cardToken || '')) || !/^[a-z0-9_]{2,30}$/.test(String(d.paymentMethodId || ''))))
+      return res.status(400).json({ erro: 'Dados do cartão não foram tokenizados. Confira o cartão e tente de novo.' });
     const cpf = digitos(d.cpf);
     if (!d.eventoId || !String(d.nome || '').trim() || !/.+@.+\..+/.test(d.email || '')) return res.status(400).json({ erro: 'Informe evento, nome completo e e-mail válido.' });
     if (!cpfValido(cpf)) return res.status(400).json({ erro: 'CPF inválido — confira os números.' });
@@ -41,14 +46,16 @@ module.exports = async (req, res) => {
       return { ok: true, transacaoId: reg.id, numero: insc && insc.numero, evento: evento.nome, valor: reg.valor,
         status: reg.status, metodo: reg.metodo, expiraEm: reg.expiraEm || null,
         qrCodeBase64: reg.qrCodeBase64 || null, pixCopiaCola: reg.pixCopiaCola || null,
-        checkoutUrl: reg.checkoutUrl || null, jaExistia: true };
+        checkoutUrl: reg.checkoutUrl || null, transparente: !!reg.mpOrderId, jaExistia: true };
     };
     if (idem) { const reg = db.pagamentos.find(p => p.idempotencyKey === idem); if (reg) return res.json(respostaDe(reg)); }
     const existente = db.inscricoes.find(i => i.eventoId === evento.id && digitos(i.cpf) === cpf && i.status !== 'Cancelada');
     if (existente) {
       if (existente.pagamento === 'Confirmado') return res.status(409).json({ erro: 'Este CPF já tem inscrição paga neste evento (nº ' + existente.numero + ').' });
-      const reg = db.pagamentos.find(p => p.inscricaoId === existente.id && p.status !== 'Rejeitado');
-      if (reg) return res.json(respostaDe(reg)); // reaproveita cobrança pendente, sem duplicar
+      const reg = db.pagamentos.find(p => p.inscricaoId === existente.id && p.status !== 'Rejeitado'
+        && !(p.expiraEm && new Date(p.expiraEm) < new Date()));
+      if (reg) return res.json(respostaDe(reg)); // reaproveita cobrança pendente válida, sem duplicar
+      var inscricaoReaproveitada = existente; // cobrança expirada/recusada: gera nova p/ mesma inscrição
     }
     const ativas = db.inscricoes.filter(i => i.eventoId === evento.id && i.status !== 'Cancelada').length;
     if ((+evento.vagas || 0) > 0 && ativas >= +evento.vagas) return res.status(409).json({ erro: 'Evento esgotado — sem vagas restantes.' });
@@ -72,17 +79,46 @@ module.exports = async (req, res) => {
     const reg = { id: transacaoId, inscricaoId: inscricao.id, eventoId: evento.id, atleta: inscricao.nome,
       valor, metodo: inscricao.formaPagamento, status: 'Pendente', statusMp: 'pending',
       idempotencyKey: idem || transacaoId, criadoEm: inscricao.criadoEm, expiraEm };
-    db.inscricoes.push(inscricao); db.pagamentos.push(reg);
+    if (typeof inscricaoReaproveitada !== 'undefined' && inscricaoReaproveitada) {
+      Object.assign(inscricaoReaproveitada, { nome: inscricao.nome, telefone: inscricao.telefone,
+        email: inscricao.email, equipe: inscricao.equipe, distancia: inscricao.distancia,
+        camiseta: inscricao.camiseta, valor, pagamento: 'Pendente',
+        formaPagamento: inscricao.formaPagamento, transacaoId });
+      reg.inscricaoId = inscricaoReaproveitada.id;
+      inscricao.id = inscricaoReaproveitada.id; inscricao.numero = inscricaoReaproveitada.numero;
+    } else db.inscricoes.push(inscricao);
+    db.pagamentos.push(reg);
     await salvar(db); // inscrição e transação existem ANTES da cobrança
     const origem = 'https://' + (req.headers.host || 'natures-prime-run.vercel.app');
     try {
-      if (metodo === 'pix') {
+      if (metodo === 'pix' && mp.transparenteConfigurado()) {
+        try {
+          const ordem = await mp.criarOrdemPix({ valor, descricao: 'Inscrição ' + evento.nome,
+            email: inscricao.email, nome: inscricao.nome, cpf, transacaoId });
+          const pag = mp.pagamentoDaOrdem(ordem); const pm = pag.payment_method || {};
+          if (!pm.qr_code) throw new Error('Mercado Pago não devolveu o QR Code Pix');
+          reg.mpOrderId = String(ordem.id); reg.mpPaymentId = String(pag.id || ordem.id);
+          reg.qrCodeBase64 = pm.qr_code_base64 || null; reg.pixCopiaCola = pm.qr_code;
+          reg.statusMp = pag.status_detail || pag.status || 'waiting_transfer';
+          const inscReal = db.inscricoes.find(i => i.id === reg.inscricaoId);
+          if (inscReal) inscReal.mpPaymentId = reg.mpPaymentId;
+        } catch (ePix) {
+          // Transparente recusou: fallback Checkout Pro Pix (página do MP).
+          console.error('Pix transparente recusado, usando Checkout Pro Pix:', ePix.message);
+          const pref = await mp.criarPreferencia({ valor, descricao: 'Inscrição ' + evento.nome, email: inscricao.email,
+            transacaoId, notificationUrl: origem + '/api/mercadopago/webhook', somentePix: true,
+            backUrl: origem + '/inscricao.html?transacao=' + transacaoId });
+          reg.mpPreferenceId = String(pref.id); reg.checkoutUrl = pref.init_point || pref.sandbox_init_point || null;
+          if (!reg.checkoutUrl) throw ePix;
+        }
+      } else if (metodo === 'pix') {
         try {
           const p = await mp.criarPix({ valor, descricao: 'Inscrição ' + evento.nome, email: inscricao.email,
             nome: inscricao.nome, cpf, transacaoId, expiraEm, notificationUrl: origem + '/api/mercadopago/webhook' });
           const td = (p.point_of_interaction && p.point_of_interaction.transaction_data) || {};
           reg.mpPaymentId = String(p.id); reg.qrCodeBase64 = td.qr_code_base64 || null; reg.pixCopiaCola = td.qr_code || null;
-          inscricao.mpPaymentId = reg.mpPaymentId;
+          const inscReal2 = db.inscricoes.find(i => i.id === reg.inscricaoId);
+          if (inscReal2) inscReal2.mpPaymentId = reg.mpPaymentId;
         } catch (ePix) {
           // Aplicação Checkout Pro recusa Pix direto (Unauthorized use of live
           // credentials): gera Pix pela página oficial do Mercado Pago.
@@ -93,6 +129,25 @@ module.exports = async (req, res) => {
           reg.mpPreferenceId = String(pref.id); reg.checkoutUrl = pref.init_point || pref.sandbox_init_point || null;
           if (!reg.checkoutUrl) throw ePix;
         }
+      } else if (metodo === 'cartao_transparente') {
+        const ordem = await mp.criarOrdemCartao({ valor, descricao: 'Inscrição ' + evento.nome,
+          email: inscricao.email, nome: inscricao.nome, cpf, transacaoId,
+          token: String(d.cardToken), paymentMethodId: String(d.paymentMethodId),
+          installments: d.installments });
+        const pag = mp.pagamentoDaOrdem(ordem);
+        reg.mpOrderId = String(ordem.id); reg.mpPaymentId = String(pag.id || ordem.id);
+        reg.statusMp = pag.status_detail || pag.status || ordem.status || 'pending';
+        // Sincroniza já com a resposta da API (aprovado/recusado); webhook confirma depois também.
+        await salvar(db);
+        await mp.sincronizarOrdem(ordem);
+        const db3 = await ler(); const reg3 = (db3.pagamentos || []).find(x => x.id === transacaoId);
+        if (reg3) { Object.assign(reg, reg3); }
+        const insc3 = (db3.inscricoes || []).find(x => x.id === reg.inscricaoId);
+        const inscLocal = db.inscricoes.find(x => x.id === reg.inscricaoId);
+        if (insc3 && inscLocal) Object.assign(inscLocal, insc3);
+        if (reg.status === 'Rejeitado')
+          return res.status(402).json({ ok: false, transacaoId,
+            erro: 'Cartão recusado pelo Mercado Pago. Confira os dados, tente outro cartão ou pague no Pix.' });
       } else {
         const pref = await mp.criarPreferencia({ valor, descricao: 'Inscrição ' + evento.nome, email: inscricao.email,
           transacaoId, notificationUrl: origem + '/api/mercadopago/webhook',

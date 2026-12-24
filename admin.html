@@ -682,6 +682,9 @@ async mercadopago(){
  catch(e){$("#view").innerHTML=`<div class="aviso"><strong>Mercado Pago:</strong> ${esc(e.message)}.
   Este módulo lê as transações do servidor e só funciona no endereço da Vercel, com seu login ADM.</div>`;return}
  const r=d.resumo||{};
+ const transpAviso=d.transparenteConfigurado
+  ?"<div class='aviso'><strong>Checkout Transparente ativo:</strong> Pix com QR Code dentro do site e cartão tokenizado no navegador (API de Orders).</div>"
+  :"<div class='aviso'><strong>Checkout Transparente aguardando ativação:</strong> crie no Mercado Pago uma aplicação <strong>Checkout Transparente / API de Orders</strong>, configure o webhook <strong>Order</strong> para <code>https://natures-prime-run.vercel.app/api/mercadopago/webhook</code> e cole na Vercel <code>MERCADOPAGO_TRANSPARENTE_ACCESS_TOKEN</code>, <code>MERCADOPAGO_TRANSPARENTE_PUBLIC_KEY</code> e <code>MERCADOPAGO_TRANSPARENTE_WEBHOOK_SECRET</code> (nunca no chat). Enquanto isso, Pix/cartão seguem pela página do Mercado Pago.</div>";
  const cfgAviso=d.configurado?"":"<div class='aviso'><strong>Ainda não configurado:</strong> faltam as variáveis <code>MERCADOPAGO_ACCESS_TOKEN</code>, <code>MERCADOPAGO_PUBLIC_KEY</code> e <code>MERCADOPAGO_WEBHOOK_SECRET</code> no projeto da Vercel (configuração do dono, direto no ambiente seguro). Nenhuma cobrança é criada sem isso.</div>";
  const evs=[...new Set((d.transacoes||[]).map(t=>t.evento))];
  window._mpTransacoes=d.transacoes||[];
@@ -691,7 +694,7 @@ async mercadopago(){
   ${t.statusMp?`<br><small style="color:var(--mut)">${esc(t.statusMp)}</small>`:""}</td>
   <td>${fdataHora(t.criadoEm)}${t.confirmadoEm?"<br>confirmado "+fdataHora(t.confirmadoEm):""}</td>
   <td><small>${esc(t.mpPaymentId||"—")}<br>${esc(t.id)}</small></td></tr>`;
- $("#view").innerHTML=cfgAviso+`
+ $("#view").innerHTML=cfgAviso+transpAviso+`
  <div class="grid" style="margin-bottom:18px">
   <div class="card red"><div class="n">${brl(r.totalRecebido)}</div><div class="l">Total recebido via Mercado Pago</div></div>
   <div class="card"><div class="n">${r.aprovados||0}</div><div class="l">Pagamentos aprovados</div></div>
