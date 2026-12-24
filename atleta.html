@@ -174,6 +174,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="treinoes">👥 Treinão da Equipe</button>
     <button data-tela="percursos">🗺️ Percursos da Equipe</button>
     <button data-tela="mural">👏 Mural da Equipe</button>
+    <button data-tela="retrospectiva">🎉 Retrospectiva</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -501,6 +502,13 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
      <p class="sub">Treinos e conquistas que os atletas <strong>escolheram compartilhar</strong>. Dê 👏 kudos para incentivar a equipe! Só atletas logados veem o mural, e ele mostra apenas nome, treino/conquista e data.</p>
      <div class="aviso">🔒 <strong>Seus treinos são privados por padrão.</strong> Para aparecer aqui, use <strong>👏 Compartilhar no mural</strong> em um treino em <strong>📓 Meus Treinos</strong> ou na conquista do <strong>🏆 Desafio do Mês</strong>. Você pode tirar do mural quando quiser.</div>
      <div id="muralConteudo" class="sub" style="margin-top:16px">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-retrospectiva">
+     <h2>🎉 Retrospectiva do Ano</h2>
+     <p class="sub">Seu ano de corrida em números, a partir dos treinos e tempos que você mesmo registrou aqui. Gere a imagem e compartilhe com a equipe! 🏃💚</p>
+     <label>Ano<select id="retroAno"></select></label>
+     <div id="retroConteudo" class="sub" style="margin-top:16px">Carregando…</div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -1972,16 +1980,227 @@ function gerarCertificado(dados){
  },"image/png");
 }
 
+
+// ===== Retrospectiva do Ano (dados já existentes, sem backend novo) =====
+// RETRO-INICIO
+const RETRO_MESES=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+function retroAnoDe(data){const a=parseInt(String(data||"").slice(0,4),10);return isNaN(a)?null:a}
+function retroStreakRecordeSemanas(datas){
+ // Semanas (segunda a domingo) seguidas com pelo menos 1 treino.
+ const semanas=[...new Set(datas.map(d=>{
+  const dt=new Date(d+"T12:00:00Z");if(isNaN(dt))return null;
+  const dow=(dt.getUTCDay()+6)%7;dt.setUTCDate(dt.getUTCDate()-dow);
+  return Math.floor(dt.getTime()/86400000);
+ }).filter(v=>v!==null))].sort((a,b)=>a-b);
+ let recorde=0,atual=0,anterior=null;
+ for(const s of semanas){
+  atual=(anterior!==null&&s-anterior===7)?atual+1:1;
+  if(atual>recorde)recorde=atual;
+  anterior=s;
+ }
+ return recorde;
+}
+function retroCalcular(ano,treinos,evoRegs,extras){
+ extras=extras||{};
+ const doAno=(treinos||[]).filter(t=>retroAnoDe(t.data)===ano);
+ const evoAno=(evoRegs||[]).filter(r=>retroAnoDe(r.data)===ano);
+ const kmPorMes=Array(12).fill(0);
+ let kmTotal=0,maiorLongao=null,melhorPace=null;
+ for(const t of doAno){
+  const km=+t.distanciaKm||0,mes=parseInt(String(t.data).slice(5,7),10)-1;
+  kmTotal+=km;
+  if(mes>=0&&mes<12)kmPorMes[mes]+=km;
+  if(!maiorLongao||km>maiorLongao.distanciaKm)maiorLongao=t;
+  if(t.tempoSeg>0&&km>0){const p=t.tempoSeg/km;if(!melhorPace||p<melhorPace.paceSeg)melhorPace={paceSeg:p,treino:t}}
+ }
+ kmTotal=Math.round(kmTotal*100)/100;
+ const mesesAtivos=kmPorMes.filter(v=>v>0).length;
+ const recordes=(typeof evoRecordes==="function")?evoRecordes(evoAno):[];
+ const streakRecorde=retroStreakRecordeSemanas(doAno.map(t=>t.data));
+ const presencasTreinao=extras.presencasTreinao||0;
+ const inscricoes=extras.inscricoes||0;
+ const desafioCompleto=!!extras.desafioCompleto;
+ let destaque="";
+ if(desafioCompleto)destaque="🏅 Desafio do Mês concluído";
+ else if(maiorLongao&&maiorLongao.distanciaKm>=21)destaque="🌟 Longão de "+fmtKmTr(maiorLongao.distanciaKm);
+ else if(recordes.length)destaque="🏆 "+recordes.length+" recorde(s) pessoal(is) registrado(s)";
+ else if(streakRecorde>=4)destaque="🔥 "+streakRecorde+" semanas seguidas treinando";
+ else if(kmTotal>=100)destaque="💯 Mais de 100 km no ano";
+ else if(doAno.length)destaque="🌱 "+doAno.length+" treino(s) registrado(s) — constância em construção";
+ return {ano,kmTotal,kmPorMes:kmPorMes.map(v=>Math.round(v*100)/100),
+  totalTreinos:doAno.length,maiorLongao,melhorPace,recordes,streakRecorde,
+  mesesAtivos,presencasTreinao,inscricoes,desafioCompleto,destaque,
+  vazio:!doAno.length&&!evoAno.length&&!presencasTreinao&&!inscricoes};
+}
+function retroGraficoSvg(r){
+ const W=640,H=240,padL=16,padR=16,padT=26,padB=34;
+ const max=Math.max.apply(null,r.kmPorMes.concat([1]));
+ const largura=(W-padL-padR)/12;
+ let svg='<svg class="evo-grafico" viewBox="0 0 '+W+" "+H+'" role="img" aria-label="Gráfico de km por mês">';
+ r.kmPorMes.forEach((km,i)=>{
+  const h=(H-padT-padB)*(km/max),x=padL+i*largura+4,y=H-padB-h;
+  svg+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+(largura-8).toFixed(1)+'" height="'+Math.max(h,km>0?3:0).toFixed(1)+'" rx="5" fill="'+(km>0?"#57851F":"#E8ECE5")+'">'
+   +"<title>"+RETRO_MESES[i]+": "+fmtKmTr(km)+"</title></rect>";
+  if(km>0)svg+='<text x="'+(x+(largura-8)/2).toFixed(1)+'" y="'+(y-6).toFixed(1)+'" font-size="12" font-weight="700" fill="#3F6212" text-anchor="middle">'
+   +String(Math.round(km*10)/10).replace(".",",")+"</text>";
+  svg+='<text x="'+(x+(largura-8)/2).toFixed(1)+'" y="'+(H-12)+'" font-size="12" fill="#5A635A" text-anchor="middle">'+RETRO_MESES[i]+"</text>";
+ });
+ return svg+"</svg>";
+}
+// RETRO-FIM
+let retroDados=null,retroAtual=null;
+async function carregarRetrospectiva(){
+ const box=$("#retroConteudo");
+ if(!retroDados){
+  box.innerHTML="Carregando…";
+  const [treinosJ,desafioJ,treinoesJ,inscricoesJ]=await Promise.all([
+   api("/api/atleta/treinos").catch(()=>null),
+   api("/api/atleta/desafio").catch(()=>null),
+   api("/api/atleta/treinoes").catch(()=>null),
+   api("/api/atleta/inscricoes?historico=1").catch(()=>null)
+  ]);
+  retroDados={
+   treinos:(treinosJ&&treinosJ.registros)||[],
+   desafio:desafioJ,
+   treinoes:(treinoesJ&&treinoesJ.treinoes)||[],
+   inscricoes:(inscricoesJ&&inscricoesJ.inscricoes)||[]
+  };
+  const anoAtual=new Date().getFullYear();
+  const anos=new Set([anoAtual]);
+  retroDados.treinos.forEach(t=>{const a=retroAnoDe(t.data);if(a)anos.add(a)});
+  evoRegs.forEach(r=>{const a=retroAnoDe(r.data);if(a)anos.add(a)});
+  const sel=$("#retroAno");
+  sel.innerHTML=[...anos].sort((a,b)=>b-a).map(a=>'<option value="'+a+'">'+a+"</option>").join("");
+  sel.value=String(anoAtual);
+ }
+ renderizarRetrospectiva();
+}
+function renderizarRetrospectiva(){
+ const box=$("#retroConteudo");if(!retroDados)return;
+ const ano=parseInt($("#retroAno").value,10)||new Date().getFullYear();
+ const d=retroDados.desafio;
+ const extras={
+  presencasTreinao:retroDados.treinoes.filter(t=>t.presencaMarcada&&retroAnoDe(t.dataHora)===ano).length,
+  inscricoes:retroDados.inscricoes.filter(i=>retroAnoDe(i.dataEvento)===ano).length,
+  desafioCompleto:!!(d&&d.desafio&&d.completo&&d.participo&&retroAnoDe(d.desafio.mes)===ano)
+ };
+ const r=retroCalcular(ano,retroDados.treinos,evoRegs,extras);
+ retroAtual=r;
+ if(r.vazio){
+  box.innerHTML='<div class="aviso">🌱 Ainda não há treinos registrados em <strong>'+ano+'</strong>. Registre seus treinos em <strong>📓 Meus Treinos</strong> e seus tempos em <strong>📈 Minha Evolução</strong> — sua retrospectiva nasce daí!</div>'
+   +'<p style="margin-top:14px"><button class="btn" type="button" id="btnRetroRegistrar">📓 Registrar meu primeiro treino</button></p>';
+  const b=$("#btnRetroRegistrar");if(b)b.onclick=()=>mostrarTela("treinos");
+  return;
+ }
+ let html="";
+ if(r.destaque)html+='<div class="medalha"><div class="icone">🎉</div><h3 style="margin:8px 0 4px">Conquista destaque de '+ano+'</h3>'
+  +'<div class="meta" style="font-size:17px;font-weight:800;color:var(--grnd)">'+esc(r.destaque)+"</div></div>";
+ html+='<div class="stats" style="margin-top:16px">'
+  +'<div class="stat"><b>'+fmtKmTr(r.kmTotal)+'</b><span>km no ano</span></div>'
+  +'<div class="stat"><b>'+r.totalTreinos+'</b><span>treino(s) registrado(s)</span></div>'
+  +'<div class="stat"><b>'+(r.maiorLongao?fmtKmTr(r.maiorLongao.distanciaKm):"—")+'</b><span>maior distância em um treino</span></div>'
+  +'<div class="stat"><b>'+(r.melhorPace?fmtPaceTreino(r.melhorPace.treino.tempoSeg,r.melhorPace.treino.distanciaKm):"—")+'</b><span>melhor pace registrado</span></div>'
+  +'<div class="stat"><b>🔥 '+r.streakRecorde+'</b><span>semana(s) seguidas (recorde do ano)</span></div>'
+  +'<div class="stat"><b>'+r.mesesAtivos+'/12</b><span>meses ativos</span></div>'
+  +(r.presencasTreinao?'<div class="stat"><b>'+r.presencasTreinao+'</b><span>treinão(ões) com a equipe</span></div>':"")
+  +(r.inscricoes?'<div class="stat"><b>'+r.inscricoes+'</b><span>inscrição(ões) em provas</span></div>':"")
+  +"</div>";
+ if(r.kmTotal>0)html+='<h3 style="margin:22px 0 10px">📊 Km por mês</h3>'+retroGraficoSvg(r);
+ if(r.recordes.length)html+='<h3 style="margin:22px 0 10px">🏆 Recordes pessoais do ano</h3><div class="stats">'
+  +r.recordes.map(x=>'<div class="stat"><b>'+fmtTempo(x.tempoSeg)+'</b><span>'+evoRotuloDist(x.distKm)+" · "+fmtPace(evoPace(x))+"<br>"+esc(x.prova||"")+"</span></div>").join("")+"</div>";
+ html+='<p style="margin-top:20px"><button class="btn" type="button" id="btnRetroImagem" style="width:100%">🎉 Gerar imagem da retrospectiva</button></p>'
+  +'<p class="sub" style="font-size:13px">Números a partir dos registros que você fez aqui (treinos e tempos informados por você) — não são resultados oficiais de prova.</p>';
+ box.innerHTML=html;
+ const b=$("#btnRetroImagem");if(b)b.onclick=gerarImagemRetrospectiva;
+}
+$("#retroAno").addEventListener("change",renderizarRetrospectiva);
+function desenharRetrospectiva(ctx,W,H,r,nome){
+ const familia="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+ const verde="#57851F",verdeClaro="#8BCB35",dourado="#B7791F",texto="#171A18",cinza="#5A635A";
+ ctx.fillStyle="#FFFFFF";ctx.fillRect(0,0,W,H);
+ ctx.fillStyle="#EDF6DE";ctx.fillRect(0,0,W,210);ctx.fillRect(0,H-170,W,170);
+ ctx.strokeStyle=verde;ctx.lineWidth=10;ctx.strokeRect(34,34,W-68,H-68);
+ ctx.strokeStyle=dourado;ctx.lineWidth=3;ctx.strokeRect(58,58,W-116,H-116);
+ ctx.textAlign="center";ctx.textBaseline="middle";
+ ctx.font="64px "+familia;ctx.fillText("🎉",W/2,150);
+ ctx.fillStyle=verde;ctx.font="900 42px "+familia;
+ ctx.fillText("NATURE'S PRIME RUN",W/2,252);
+ ctx.fillStyle=texto;ctx.font="900 72px "+familia;
+ ctx.fillText("RETROSPECTIVA "+r.ano,W/2,345);
+ certFonteQueCabe(ctx,nome,"900",54,32,W-220,familia);
+ ctx.fillStyle=verde;
+ certQuebrarTexto(ctx,nome,W-220).slice(0,2).forEach((linha,i)=>ctx.fillText(linha,W/2,432+i*60));
+ ctx.fillStyle=texto;ctx.font="900 120px "+familia;
+ ctx.fillText(String(Math.round(r.kmTotal*10)/10).replace(".",","),W/2,590);
+ ctx.fillStyle=cinza;ctx.font="800 34px "+familia;
+ ctx.fillText("km corridos no ano",W/2,672);
+ // grade de números
+ const itens=[
+  [String(r.totalTreinos),"treinos"],
+  [r.maiorLongao?fmtKmTr(r.maiorLongao.distanciaKm):"—","maior distância"],
+  ["🔥 "+r.streakRecorde,"semanas seguidas"],
+  [r.mesesAtivos+"/12","meses ativos"]
+ ];
+ itens.forEach((it,i)=>{
+  const x=W/2+(i%2?230:-230),y=775+Math.floor(i/2)*130;
+  ctx.fillStyle="#F5F9EC";ctx.strokeStyle="#CFE8AC";ctx.lineWidth=2;
+  ctx.beginPath();ctx.roundRect(x-205,y-52,410,104,18);ctx.fill();ctx.stroke();
+  ctx.fillStyle=texto;ctx.font="900 44px "+familia;ctx.fillText(it[0],x,y-16);
+  ctx.fillStyle=cinza;ctx.font="700 27px "+familia;ctx.fillText(it[1],x,y+28);
+ });
+ // mini gráfico de km por mês
+ const max=Math.max.apply(null,r.kmPorMes.concat([1]));
+ const baseY=H-330,alturaMax=120,largura=(W-220)/12;
+ r.kmPorMes.forEach((km,i)=>{
+  const h=alturaMax*(km/max),x=110+i*largura+4;
+  ctx.fillStyle=km>0?verde:"#E8ECE5";
+  ctx.beginPath();ctx.roundRect(x,baseY-Math.max(h,km>0?6:3),largura-8,Math.max(h,km>0?6:3),5);ctx.fill();
+  ctx.fillStyle=cinza;ctx.font="700 21px "+familia;
+  ctx.fillText(RETRO_MESES[i],x+(largura-8)/2,baseY+28);
+ });
+ if(r.destaque){
+  ctx.fillStyle=dourado;
+  certFonteQueCabe(ctx,r.destaque,"900",38,26,W-220,familia);
+  ctx.fillText(r.destaque,W/2,H-238);
+ }
+ ctx.fillStyle=verde;ctx.font="900 34px "+familia;
+ ctx.fillText("@naturesprime_run",W/2,H-178);
+ ctx.fillStyle=cinza;ctx.font="600 23px "+familia;
+ ctx.fillText("Retrospectiva gerada pelo atleta a partir dos seus registros",W/2,H-132);
+ return {largura:W,altura:H};
+}
+function gerarImagemRetrospectiva(){
+ const nome=(atleta&&atleta.nome)||"";
+ if(!nome){alert("Entre na sua conta para gerar a retrospectiva com seu nome.");return}
+ if(!retroAtual||retroAtual.vazio){alert("Ainda não há registros neste ano para gerar a imagem.");return}
+ const W=1080,H=1350,cv=document.createElement("canvas");
+ cv.width=W;cv.height=H;
+ desenharRetrospectiva(cv.getContext("2d"),W,H,retroAtual,nome);
+ const arquivo="retrospectiva-"+retroAtual.ano+"-natures-prime-run.png";
+ cv.toBlob(async blob=>{
+  if(!blob){alert("Não foi possível gerar a imagem neste aparelho.");return}
+  const arquivoFile=new File([blob],arquivo,{type:"image/png"});
+  if(navigator.canShare&&navigator.canShare({files:[arquivoFile]})){
+   try{await navigator.share({files:[arquivoFile],title:"Minha retrospectiva "+retroAtual.ano+" — Nature's Prime Run",
+     text:"Meu ano de corrida na Nature's Prime Run 🎉🏃 @naturesprime_run"});return}
+   catch(e){if(e&&e.name==="AbortError")return}
+  }
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+  a.download=arquivo;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+ },"image/png");
+}
+
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
  if(tela==="evolucao")carregarInscricoesEvolucao();
  if(tela==="treinos")carregarTreinos().catch(e=>{$("#treinosResumo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela==="retrospectiva")carregarRetrospectiva().catch(e=>{$("#retroConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="mural")carregarMural().catch(e=>{$("#muralConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="percursos")carregarPercursos().catch(e=>{$("#percursosConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="treinoes")carregarTreinoes().catch(e=>{$("#treinoesConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="hidratacao"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="hidratacao"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural"&&tela!=="retrospectiva")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{
