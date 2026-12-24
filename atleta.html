@@ -53,6 +53,16 @@ table.passagens{width:100%;border-collapse:collapse;margin-top:14px;font-size:15
 table.passagens th,table.passagens td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left}
 table.passagens th{color:var(--mut);font-size:13px;text-transform:uppercase;letter-spacing:.04em}
 table.passagens td:last-child,table.passagens th:last-child{text-align:right;font-weight:800}
+.opcoes{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.opcoes button{flex:1 1 90px;padding:14px 6px;border-radius:12px;border:1px solid var(--line);background:#FFFFFF;color:#3E463E;font-weight:800;font-size:15px;cursor:pointer}
+.opcoes button.on{background:var(--grn);border-color:var(--grn);color:#171A18}
+.aviso{background:#FDF6E3;border:1px solid #EFE0B8;border-radius:14px;padding:14px 16px;font-size:14px;line-height:1.55;margin:14px 0}
+.semana{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;background:#FFFFFF}
+.semana h3{margin:0 0 4px;font-size:16px}.semana .fase{color:var(--grnd);font-weight:800;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+table.treinos{width:100%;border-collapse:collapse;margin-top:10px;font-size:14.5px}
+table.treinos th,table.treinos td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.treinos th{color:var(--mut);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
+@media print{body{background:#FFFFFF}.top,.menu,h1,.sub,#authBox,.nao-imprimir{display:none!important}.layout{grid-template-columns:1fr}.card{border:0;box-shadow:none;margin:0;padding:0}.tela{display:none!important}#tela-treino{display:block!important}}
 </style>
 </head>
 <body>
@@ -118,6 +128,7 @@ table.passagens td:last-child,table.passagens th:last-child{text-align:right;fon
     <button data-tela="pagamentos">Meus pagamentos</button>
     <button data-tela="historico">Histórico de corridas</button>
     <button data-tela="pace">🏃 Calculadora de Pace</button>
+    <button data-tela="treino">📋 Plano de Treino</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -215,6 +226,40 @@ table.passagens td:last-child,table.passagens th:last-child{text-align:right;fon
       <div id="prevResultado"></div>
       <p class="sub" style="font-size:13px;margin-top:12px">⚠️ É uma <strong>estimativa</strong> pela fórmula de Riegel, usada no mundo todo. Seu resultado real depende de treino, percurso, clima e do dia. Use como referência, não como garantia.</p>
      </div>
+    </div>
+
+    <div class="card tela oculto" id="tela-treino">
+     <h2>📋 Plano de Treino</h2>
+     <p class="sub nao-imprimir">Escolha seu objetivo e receba um plano semanal progressivo, com semana de recuperação e redução antes da prova.</p>
+     <div class="nao-imprimir">
+      <label style="margin-bottom:6px">Objetivo</label>
+      <div class="opcoes" id="treinoObjetivo">
+       <button type="button" data-v="5">5 km</button><button type="button" data-v="10" class="on">10 km</button>
+       <button type="button" data-v="21.0975">21 km</button><button type="button" data-v="42.195">42 km</button>
+      </div>
+      <label style="margin-bottom:6px">Seu nível hoje</label>
+      <div class="opcoes" id="treinoNivel">
+       <button type="button" data-v="iniciante">🌱 Iniciante<br><small>começando / voltando</small></button>
+       <button type="button" data-v="intermediario" class="on">🏃 Intermediário<br><small>já corre toda semana</small></button>
+       <button type="button" data-v="avancado">🔥 Avançado<br><small>busca performance</small></button>
+      </div>
+      <label style="margin-bottom:6px">Dias de treino por semana</label>
+      <div class="opcoes" id="treinoDias">
+       <button type="button" data-v="3">3 dias</button><button type="button" data-v="4" class="on">4 dias</button><button type="button" data-v="5">5 dias</button>
+      </div>
+      <label style="margin-bottom:6px">Seu tempo atual nessa distância (opcional — para sugerir os paces)</label>
+      <div class="tempo3" style="max-width:420px">
+       <label>Horas<input id="treinoH" type="number" inputmode="numeric" min="0" value="0"></label>
+       <label>Min<input id="treinoM" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+       <label>Seg<input id="treinoS" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+      </div>
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+       <button class="btn" type="button" id="btnBaixarPlano">⬇️ Baixar plano (.txt)</button>
+       <button class="btn ghost" type="button" id="btnImprimirPlano">🖨️ Imprimir</button>
+      </p>
+     </div>
+     <div class="aviso">⚠️ <strong>Plano geral de referência</strong> — não substitui treinador nem avaliação médica. A progressão é gradual (regra dos ~10% por semana, com semanas de recuperação). <strong>Sentiu dor que altera sua passada? Pare</strong> e procure orientação. Em dias de muito calor, reduza o ritmo e hidrate-se.</div>
+     <div id="planoResultado"></div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -422,10 +467,144 @@ $("#paceModos").addEventListener("click",e=>{
 $("#tela-pace").addEventListener("input",calcularPaceTudo);
 calcularPaceTudo();
 
+// ===== Plano de Treino (cálculo no navegador, sem backend) =====
+// PLANO-TREINO-INICIO
+const PLANO_CONFIG={
+ "5":{semanas:{iniciante:8,intermediario:6,avancado:6},longaoInicial:{iniciante:3,intermediario:5,avancado:6},longaoPico:{iniciante:7,intermediario:9,avancado:10}},
+ "10":{semanas:{iniciante:10,intermediario:8,avancado:8},longaoInicial:{iniciante:5,intermediario:7,avancado:9},longaoPico:{iniciante:11,intermediario:13,avancado:15}},
+ "21.0975":{semanas:{iniciante:14,intermediario:12,avancado:10},longaoInicial:{iniciante:8,intermediario:11,avancado:14},longaoPico:{iniciante:18,intermediario:20,avancado:22}},
+ "42.195":{semanas:{iniciante:20,intermediario:18,avancado:16},longaoInicial:{iniciante:12,intermediario:16,avancado:20},longaoPico:{iniciante:30,intermediario:32,avancado:34}}
+};
+const arredondaKm=v=>Math.round(v*10)/10;
+const fmtKm=v=>String(Math.round(v*10)/10).replace('.',',');
+function gerarPlanoTreino(objetivoKm,nivel,diasSemana,tempoAtualSeg){
+ const cfg=PLANO_CONFIG[String(objetivoKm)]||PLANO_CONFIG["10"];
+ const totalSemanas=cfg.semanas[nivel]||8;
+ const inicio=cfg.longaoInicial[nivel],pico=cfg.longaoPico[nivel];
+ const paceAtual=(tempoAtualSeg>0&&objetivoKm>0)?tempoAtualSeg/objetivoKm:0;
+ const paceZona=(maisSeg)=>paceAtual?fmtPace(paceAtual+maisSeg):"";
+ // Longões: sobe ~8-10%/semana, a cada 4ª semana recupera (-20%),
+ // penúltima reduz (taper) e última é a semana da prova.
+ const longoes=[];let atual=inicio;
+ for(let s=1;s<=totalSemanas;s++){
+  if(s===totalSemanas){longoes.push(0);continue}
+  if(s===totalSemanas-1){longoes.push(arredondaKm(Math.min(atual,pico)*0.65));continue}
+  if(s>1){
+   if(s%4===0)atual=atual*0.8;
+   else if((s-1)%4===0)atual=longoes[s-3]*1.08; // retoma do último pico +8%
+   else atual=atual*1.09;
+  }
+  atual=Math.min(atual,pico);
+  longoes.push(arredondaKm(atual));
+ }
+ const modelos={
+  3:[["Terça","qualidade"],["Quinta","ritmo"],["Domingo","longao"]],
+  4:[["Segunda","leve"],["Quarta","qualidade"],["Sexta","ritmo"],["Domingo","longao"]],
+  5:[["Segunda","leve"],["Terça","qualidade"],["Quinta","leve"],["Sexta","ritmo"],["Domingo","longao"]]
+ };
+ const modelo=modelos[diasSemana]||modelos[4];
+ const semanas=[];
+ for(let s=1;s<=totalSemanas;s++){
+  const ultima=s===totalSemanas,penultima=s===totalSemanas-1;
+  const recuperacao=!ultima&&!penultima&&s%4===0;
+  const fracao=s/totalSemanas;
+  const fase=ultima?"Semana da prova 🏁":penultima?"Redução (taper)":recuperacao?"Recuperação":fracao<=0.35?"Base":fracao<=0.75?"Construção":"Pico";
+  const longao=longoes[s-1];
+  const base=ultima?arredondaKm(objetivoKm*0.35):longao;
+  const treinos=modelo.map(([dia,tipo])=>{
+   if(ultima&&tipo==="longao")return{dia,tipo:"prova",titulo:"🏁 PROVA — "+fmtKm(objetivoKm)+" km",km:objetivoKm,
+    detalhe:"Chegue cedo, aqueça 10 min leve e largue controlado: primeira metade confortável, segunda metade forte. Boa prova! 💚",
+    pace:paceAtual?fmtPace(paceAtual):"ritmo da prova"};
+   if(ultima)return{dia,tipo:"leve",titulo:"Leve bem curto + acelerações",km:arredondaKm(Math.min(4,Math.max(2,objetivoKm*0.15))),
+    detalhe:"Só para soltar as pernas: ritmo bem confortável e 4 acelerações curtas de 20 segundos no final, sem forçar.",
+    pace:paceZona(75)||"bem leve (conversando)"};
+   if(tipo==="longao")return{dia,tipo,titulo:"Longão",km:longao,
+    detalhe:"Ritmo confortável do início ao fim, sem acelerar no final. Hidrate-se durante"+(longao>=15?" e treine sua alimentação de prova (gel/isotônico).":"."),
+    pace:paceZona(60)||"leve (conversando)"};
+   if(tipo==="leve")return{dia,tipo,titulo:"Corrida leve",km:arredondaKm(Math.min(12,Math.max(2.5,longao*0.45))),
+    detalhe:"Ritmo fácil, conseguindo conversar. Se estiver cansado, pode intercalar caminhada.",
+    pace:paceZona(75)||"leve (conversando)"};
+   if(tipo==="ritmo"){
+    if(nivel==="iniciante"&&fracao<=0.65)return{dia,tipo:"leve",titulo:"Leve contínuo",km:Math.max(2.5,arredondaKm(longao*0.5)),
+     detalhe:"Corrida contínua confortável, sem parar se conseguir. Nesta fase o objetivo é criar base, não velocidade.",
+     pace:paceZona(60)||"leve (conversando)"};
+    return{dia,tipo,titulo:"Ritmo (tempo run)",km:arredondaKm(Math.min(objetivoKm<=5?6:objetivoKm<=10?8:objetivoKm<=21.1?14:16,Math.max(3,longao*0.6))),
+     detalhe:"Aqueça 10 min leve, corra a parte central em ritmo forte mas controlado (frases curtas), desacelere 5 min no final.",
+     pace:paceZona(15)||"forte controlado"};
+   }
+   // qualidade: intervalado/tiros (iniciante começa com fartlek leve)
+   if(nivel==="iniciante"&&fracao<=0.5)return{dia,tipo:"fartlek",titulo:"Fartlek leve",km:Math.max(2.5,arredondaKm(longao*0.5)),
+    detalhe:"Alterne 1 min um pouco mais rápido e 2 min leve, sem sofrimento. Diversão e técnica, não exaustão.",
+    pace:"varia (leve ↔ moderado)"};
+   const repeticoes=(recuperacao||penultima)?4:(nivel==="avancado"?8:nivel==="intermediario"?6:5);
+   const tiroKm=objetivoKm<=10?0.4:0.8;
+   return{dia,tipo:"intervalado",titulo:"Intervalado (tiros)",km:arredondaKm(Math.min(2+repeticoes*tiroKm*1.5,Math.max(3,longao*0.9))),
+    detalhe:"Aqueça 10 min leve + "+repeticoes+"× "+(tiroKm*1000)+" m forte com "+(tiroKm===0.4?"1 min":"2 min")+" de trote entre os tiros + 5 min leve no final.",
+    pace:paceZona(-25)||"forte (sem sprint total)"};
+  });
+  const volume=treinos.reduce((soma,t)=>soma+t.km,0);
+  semanas.push({numero:s,fase,longaoKm:longao,volumeKm:Math.round(volume*10)/10,treinos});
+ }
+ return{objetivoKm,nivel,diasSemana,totalSemanas,paceAtual,semanas};
+}
+function planoParaTexto(plano){
+ const nomeObj=fmtKm(plano.objetivoKm)+" km";
+ let txt="PLANO DE TREINO — Nature's Prime Run\nObjetivo: "+nomeObj+" · Nível: "+plano.nivel+" · "+plano.diasSemana+" dias/semana · "+plano.totalSemanas+" semanas\n"
+  +(plano.paceAtual?"Pace atual de referência: "+fmtPace(plano.paceAtual)+"\n":"")
+  +"\n⚠️ Plano geral de referência — não substitui treinador nem avaliação médica. Progressão gradual (~10%/semana). Sentiu dor que altera a passada? Pare e procure orientação.\n";
+ for(const s of plano.semanas){
+  txt+="\nSemana "+s.numero+" — "+s.fase+" (volume aprox. "+fmtKm(s.volumeKm)+" km)\n";
+  for(const t of s.treinos)
+   txt+="  "+t.dia+": "+t.titulo+" — "+fmtKm(t.km)+" km"+(t.pace?" · "+t.pace:"")+"\n      "+t.detalhe+"\n";
+  txt+="  Demais dias: descanso (ou caminhada leve / mobilidade).\n";
+ }
+ return txt;
+}
+// PLANO-TREINO-FIM
+let treinoCfg={objetivo:"10",nivel:"intermediario",dias:"4",h:0,m:0,s:0};
+try{const salvo=JSON.parse(localStorage.getItem("npr-plano-treino")||"null");if(salvo)treinoCfg=Object.assign(treinoCfg,salvo)}catch(e){}
+function planoAtual(){
+ return gerarPlanoTreino(parseFloat(treinoCfg.objetivo),treinoCfg.nivel,parseInt(treinoCfg.dias,10),
+  (+treinoCfg.h||0)*3600+(+treinoCfg.m||0)*60+(+treinoCfg.s||0));
+}
+function renderizarPlano(){
+ for(const [id,chave] of [["treinoObjetivo","objetivo"],["treinoNivel","nivel"],["treinoDias","dias"]])
+  document.querySelectorAll("#"+id+" button").forEach(b=>b.classList.toggle("on",b.dataset.v===String(treinoCfg[chave])));
+ $("#treinoH").value=treinoCfg.h;$("#treinoM").value=treinoCfg.m;$("#treinoS").value=treinoCfg.s;
+ const plano=planoAtual();
+ const nomeObj=fmtKm(plano.objetivoKm)+" km";
+ $("#planoResultado").innerHTML='<div class="resultado"><div class="rotulo">Seu plano</div><div class="valor" style="font-size:30px">'
+  +nomeObj+" em "+plano.totalSemanas+' semanas</div><div class="sub" style="margin-top:6px">'
+  +plano.diasSemana+" dias por semana · nível "+esc(plano.nivel)
+  +(plano.paceAtual?" · paces calculados do seu tempo atual ("+fmtPace(plano.paceAtual)+")":" · sem tempo atual, use a percepção de esforço indicada")
+  +"</div></div>"
+  +plano.semanas.map(s=>'<div class="semana"><span class="fase">'+esc(s.fase)+'</span><h3>Semana '+s.numero
+   +' <span class="sub" style="font-weight:600;font-size:13.5px">· volume aprox. '+fmtKm(s.volumeKm)+' km</span></h3>'
+   +'<table class="treinos"><tr><th>Dia</th><th>Treino</th><th>Distância</th></tr>'
+   +s.treinos.map(t=>"<tr><td><strong>"+esc(t.dia)+"</strong></td><td><strong>"+esc(t.titulo)+"</strong>"
+     +(t.pace?' <span class="badge grey">'+esc(t.pace)+"</span>":"")
+     +'<div class="meta">'+esc(t.detalhe)+"</div></td><td>"+fmtKm(t.km)+" km</td></tr>").join("")
+   +'</table><p class="sub" style="font-size:13px;margin:10px 0 0">Demais dias: descanso (ou caminhada leve / mobilidade).</p></div>').join("");
+ try{localStorage.setItem("npr-plano-treino",JSON.stringify(treinoCfg))}catch(e){}
+}
+for(const [id,chave] of [["treinoObjetivo","objetivo"],["treinoNivel","nivel"],["treinoDias","dias"]])
+ document.getElementById(id).addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;treinoCfg[chave]=b.dataset.v;renderizarPlano();
+ });
+for(const [id,chave] of [["treinoH","h"],["treinoM","m"],["treinoS","s"]])
+ document.getElementById(id).addEventListener("input",e=>{treinoCfg[chave]=e.target.value;renderizarPlano()});
+$("#btnBaixarPlano").onclick=()=>{
+ const blob=new Blob([planoParaTexto(planoAtual())],{type:"text/plain;charset=utf-8"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download="plano-de-treino-natures-prime-run.txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+$("#btnImprimirPlano").onclick=()=>window.print();
+renderizarPlano();
+
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{
