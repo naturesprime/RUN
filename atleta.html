@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Área do Atleta — Nature's Prime Run</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#00713A">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Nature's Prime Run">
+<link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
+<link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAAEmUlEQVR42u3dzW0TURQG0NjylhLYkh5II2mDNBDRAHWkEYoIW0qgAFhEQpGTjO3xvJ977/nEyoKIeI6/+954xt7dfPt6I7I2e0+BACQACUACkAhAApAAJACJACQACUACkAhAApAAJACJACQACUACkAAkApAAJABJnRw8Ba3z98fPdx/fPdwl+O12bm3uTycTI4CG0cnByBpovJ51/wQgejIYAmgKPXENATSLnqCGAJpIT0RDAAlAieonXAkBJAAJQOZX0CkGkAAkAAlAApAIQAJQpDS6FizKJWYACUACkCkWcX4BJAClK6FYd2gANJehcPf3ADSRoYh3hwE0i6Gg9xYCNIWhuHemurW5YdwbLw0Z+XQOEWsgAUgAEoAEIBGABCCJk1of83t0Ti/HqTwNNEbPTeSPtpwnVc5EL1tRRQCt10OSNVATajABBJMR1nF+rXn6ysPa0zPzzweo+v4OIIeWoZKADBeA2urZdv1b1mvOXdjJw3mkZ8PDX21flhDQlfVzPaZShrIB2nZ4rcZUx1A5QOsO7QpJRQylAtRIz2pJFQzt6+jpv0ausDUrdCZ6qz5gKOEI6zC8jLO0DTTqVX5pFaVsoxIjrN2r/9KfnM9QeEBDhhdDSQBNcjAqG9rn1tNt6Vr20sTMa6DOB7WmoaiA5pwCu4e7aoz2WfUMPJDejQ+g59ef368f/PLp82yHcEF5JmH7BHqOHpnk8Hz030jWT/FG2Fs9y49PZSjfdIs0wp6/P538Oy+zzP1+GmiNnsn3aClzSEbnyJAqKg1oHZ0jRgxVBHQ9HYaKLqKvoXN0Nij9DgigLVtnWQ9DyXdhHfTYneVsoNV0bh/v18nQQ+EBXdk3r+lcVDBHZ6s/+jky9QhrpOdktbx9r2PDvZ4GCqDnzMJ4t4cW3inTQ2EAbbLcOTOvGZ18n5Wh1Zn9rYzVh3b3cGfPVRrQ9a1wvqGXatRDMRbR59DZ6lhetGO3pp4a0JmHZ2wNMBS7gRrpOfM8NUPzAjrnqLTQ838NxFChNVCjMNQiPc4DDa+f17n02ntbMw103EOqKBKgUfVjnGmg7efXarUMjQE0Z/0wpIGGGXr5w02PXdjA+lnxuXeXsrA700BXgdBDbQFNvvphSANtOb8MprkARawfhjTQAEOm2PaAxtbPVp87vuFFbQCpIukFKEf9MKSB+qX4Mmjf+an0ggZo0hdiu6/tgX6WEeZIACSWQYMANa2f1l87pzs1kMwNaPk1mv4VXHaKbdlAHylprWf416ZqoIaG0nSPZdC7OUR/on0IkEV023SbXzWXQb72WyYbYVOh2bZ+bh/vXUEWElCUpnn+/lRtrX3gRlIBmhyNKTYjIE0D0IxKhpyArrYM2tMjswNKpsd7Gl1HWB89+sYuLA+aUsugAzQ288kBGU8AlXNTZ4odOjg4fx2tbOKtRPt8Y+GCobholpdBGqhtDykbDVQ9JzdiFUrIfWECkAAkAAlAckmK380NUENDdd5MBWh7Q6UuGHIeSDSQACQACUAiAAlAApAAJAKQACQACUAiAAlAApAAJAKQACQACUACkAhAApDEyj+IOgvnP+37jQAAAABJRU5ErkJggg==">
+<meta name="description" content="Nature's Prime Run — equipe de corrida de Anápolis-GO. Encontre sua próxima corrida, eventos da equipe, resultados e Área do Atleta.">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 :root{--bg:#F5F7F3;--panel:#FFFFFF;--panel2:#FFFFFF;--line:#E8ECE5;--txt:#171A18;--mut:#5A635A;--grn:#8BCB35;--grnd:#57851F;--red:#C0392B;--amber:#9A6B12;--shadow:0 2px 10px rgba(23,26,24,.05),0 1px 3px rgba(23,26,24,.04)}
@@ -108,7 +117,8 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
   <span class="logo">NATURE'S <em>PRIME RUN</em></span>
   <span class="sp"></span>
   <a class="btn ghost sm" href="https://naturesprime.github.io/RUN/">Site</a>
-  <button class="btn ghost sm oculto" id="btnSairTopo">Sair</button>
+  <button class="btn ghost sm" id="btnInstalarApp" hidden>📲 Instalar aplicativo</button>
+   <button class="btn ghost sm oculto" id="btnSairTopo">Sair</button>
  </div>
  <h1>Área do Atleta</h1>
  <p class="sub">Suas inscrições, pagamentos e carteirinha — só você vê os seus dados.</p>
@@ -2347,5 +2357,6 @@ api("/api/atleta/me").then(j=>{atleta=j.atleta;entrarNaArea();
   setTimeout(()=>alert(msgs[st]||msgs.erro),400);}
 }).catch(()=>{});
 </script>
+<script src="pwa.js" defer></script>
 </body>
 </html>
