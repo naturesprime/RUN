@@ -359,6 +359,7 @@ const exportar_dados = A.comAtleta(async (req, res, db, atleta) => {
     exportadoEm: new Date().toISOString(),
     perfil: A.perfilPublico(atleta),
     consentimento: atleta.consentimento || null,
+    treinos: await docTreinos(atleta.id),
     inscricoes: inscricoes.map(i => A.inscricaoResumo(db, i)),
     pagamentos: (db.pagamentos || []).filter(p => ids.has(p.inscricaoId))
       .map(p => ({ evento: A.inscricaoResumo(db, inscricoes.find(i => i.id === p.inscricaoId)).evento,
@@ -386,6 +387,7 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   if (atleta.cardToken) await A.kv.delChave(A.chaveCartao(atleta.cardToken));
   await A.kv.delChave('atleta-email/' + A.hashToken(atleta.email).slice(0, 40));
   await A.kv.delChave('atleta-cpf/' + A.hashToken(atleta.cpf).slice(0, 40));
+  await A.kv.delChave('treinos/' + atleta.id);
   await A.kv.delChave('atleta/' + atleta.id);
   db.auditoria = db.auditoria || [];
   db.auditoria.push({ tipo: 'exclusao-conta-atleta', atletaNumero: atleta.numero,
@@ -395,7 +397,189 @@ const excluir_conta = A.comAtleta(async (req, res, db, atleta) => {
   return res.json({ ok: true });
 });
 
+// ---- Registro de Treinos + Desafio Mensal + Metas pessoais ----
+// Documento isolado por atleta no KV (treinos/<atletaId>): só a sessão do
+// próprio atleta lê/edita. Ranking mostra só nome + km de quem optar por
+// aparecer. Desafio atual em desafio/atual, criado/editado só pelo ADM.
+const TIPOS_TREINO = ['leve', 'intervalado', 'ritmo', 'longao', 'prova'];
+const SENSACOES = ['facil', 'moderado', 'forte'];
+const chaveTreinos = id => 'treinos/' + id;
+const hojeBR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+const arred2 = v => Math.round(v * 100) / 100;
+
+async function docTreinos(atletaId) {
+  const d = await A.kv.getJson(chaveTreinos(atletaId));
+  return {
+    registros: d && Array.isArray(d.registros) ? d.registros : [],
+    metas: d && d.metas ? d.metas : { semanalKm: 0, mensalKm: 0 },
+    desafio: d && d.desafio ? d.desafio : null
+  };
+}
+async function salvarDocTreinos(atletaId, doc) { await A.kv.putJson(chaveTreinos(atletaId), doc); }
+
+function inicioSemana(dataStr) { // segunda-feira da semana da data
+  const d = new Date(dataStr + 'T12:00:00Z');
+  const dia = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dia);
+  return d.toISOString().slice(0, 10);
+}
+function somaKm(registros, filtro) {
+  return arred2(registros.filter(filtro).reduce((t, r) => t + (+r.distanciaKm || 0), 0));
+}
+function resumoTreinos(doc) {
+  const hoje = hojeBR(), mes = hoje.slice(0, 7), seg = inicioSemana(hoje);
+  return {
+    semanaKm: somaKm(doc.registros, r => r.data >= seg && r.data <= hoje),
+    mesKm: somaKm(doc.registros, r => r.data.slice(0, 7) === mes),
+    totalKm: somaKm(doc.registros, () => true),
+    totalTreinos: doc.registros.length
+  };
+}
+async function limiteEscrita(atletaId) {
+  const chave = 'limite-treino/' + A.hashToken(atletaId).slice(0, 32);
+  const agora = Date.now(); const reg = await A.kv.getJson(chave);
+  const janela = reg && reg.inicio > agora - 3600 * 1000 ? reg : { inicio: agora, n: 0 };
+  janela.n += 1; await A.kv.putJson(chave, janela);
+  return janela.n <= 60; // máx. 60 escritas/hora por atleta
+}
+function validarTreino(d) {
+  const data = A.texto(d.data, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || isNaN(Date.parse(data + 'T12:00:00Z')))
+    return { erro: 'Data inválida.' };
+  if (data > hojeBR()) return { erro: 'A data do treino não pode ser no futuro.' };
+  const limiteAntigo = new Date(Date.now() - 2 * 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  if (data < limiteAntigo) return { erro: 'Data muito antiga (máx. 2 anos atrás).' };
+  const distanciaKm = Math.round((+d.distanciaKm) * 100) / 100;
+  if (!(distanciaKm >= 0.1 && distanciaKm <= 200))
+    return { erro: 'Distância precisa estar entre 0,1 e 200 km.' };
+  const tempoSeg = Math.round(+d.tempoSeg);
+  if (!(tempoSeg >= 60 && tempoSeg <= 24 * 3600))
+    return { erro: 'Tempo precisa estar entre 1 minuto e 24 horas.' };
+  const paceSegKm = tempoSeg / distanciaKm;
+  if (paceSegKm < 90 || paceSegKm > 25 * 60)
+    return { erro: 'Pace fora do plausível (1:30 a 25:00 min/km). Confira distância e tempo.' };
+  if (!TIPOS_TREINO.includes(d.tipo)) return { erro: 'Tipo de treino inválido.' };
+  if (!SENSACOES.includes(d.sensacao)) return { erro: 'Sensação inválida.' };
+  return { treino: {
+    id: crypto.randomUUID(), data, distanciaKm, tempoSeg,
+    tipo: d.tipo, sensacao: d.sensacao,
+    observacao: A.texto(d.observacao, 200), criadoEm: new Date().toISOString()
+  } };
+}
+
+const treinos = A.comAtleta(async (req, res, db, atleta) => {
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Você só pode ver os próprios treinos.' });
+  const doc = await docTreinos(atleta.id);
+  if (req.method === 'GET')
+    return res.json({ ok: true, registros: doc.registros.slice().sort((a, b) => b.data.localeCompare(a.data)),
+      metas: doc.metas, resumo: resumoTreinos(doc) });
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Você só pode alterar os próprios treinos.' });
+  if (!(await limiteEscrita(atleta.id)))
+    return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
+  if (d.acao === 'criar') {
+    if (doc.registros.length >= 1000) return res.status(400).json({ erro: 'Limite de registros atingido.' });
+    const v = validarTreino(d);
+    if (v.erro) return res.status(400).json({ erro: v.erro });
+    doc.registros.push(v.treino);
+  } else if (d.acao === 'apagar') {
+    const antes = doc.registros.length;
+    doc.registros = doc.registros.filter(r => r.id !== String(d.id || ''));
+    if (doc.registros.length === antes) return res.status(404).json({ erro: 'Treino não encontrado.' });
+  } else if (d.acao === 'metas') {
+    const semanalKm = Math.round((+d.semanalKm) * 10) / 10;
+    const mensalKm = Math.round((+d.mensalKm) * 10) / 10;
+    if (!(semanalKm >= 0 && semanalKm <= 500) || !(mensalKm >= 0 && mensalKm <= 2000))
+      return res.status(400).json({ erro: 'Meta fora do plausível.' });
+    doc.metas = { semanalKm, mensalKm };
+  } else return res.status(400).json({ erro: 'Ação inválida.' });
+  await salvarDocTreinos(atleta.id, doc);
+  return res.json({ ok: true, registros: doc.registros.slice().sort((a, b) => b.data.localeCompare(a.data)),
+    metas: doc.metas, resumo: resumoTreinos(doc) });
+});
+
+async function desafioAtual() { return A.kv.getJson('desafio/atual'); }
+async function montarDesafio(atleta) {
+  const desafio = await desafioAtual();
+  if (!desafio || desafio.ativo === false) return { desafio: null };
+  const doc = await docTreinos(atleta.id);
+  const participo = !!(doc.desafio && doc.desafio.desafioId === desafio.id && doc.desafio.participa);
+  const aparecer = participo && doc.desafio.aparecer === true;
+  const meuKm = somaKm(doc.registros, r => r.data.slice(0, 7) === desafio.mes);
+  const ranking = [];
+  if (participo) {
+    const docs = await A.kv.listar('treinos/');
+    for (const item of docs) {
+      const outro = item.valor || {};
+      if (!outro.desafio || outro.desafio.desafioId !== desafio.id ||
+          !outro.desafio.participa || outro.desafio.aparecer !== true) continue;
+      const km = somaKm(Array.isArray(outro.registros) ? outro.registros : [],
+        r => r.data.slice(0, 7) === desafio.mes);
+      const donoId = item.chave.slice('treinos/'.length);
+      const dono = await A.atletaPorId(donoId);
+      if (!dono || dono.ativo === false) continue;
+      ranking.push({ nome: dono.apelido || dono.nome, km, completo: km >= desafio.metaKm,
+        eu: donoId === atleta.id });
+    }
+    ranking.sort((a, b) => b.km - a.km);
+  }
+  return {
+    desafio: { id: desafio.id, nome: desafio.nome, mes: desafio.mes,
+      metaKm: desafio.metaKm, descricao: desafio.descricao || '' },
+    participo, aparecer, meuKm,
+    completo: meuKm >= desafio.metaKm,
+    ranking: ranking.slice(0, 100)
+  };
+}
+const desafio = A.comAtleta(async (req, res, db, atleta) => {
+  if (A.temIdInjetado(req, null)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  if (req.method === 'GET') return res.json({ ok: true, ...(await montarDesafio(atleta)) });
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+  const d = await A.corpo(req);
+  if (A.temIdInjetado(req, d)) return res.status(403).json({ erro: 'Requisição inválida.' });
+  const atual = await desafioAtual();
+  if (!atual || atual.ativo === false) return res.status(400).json({ erro: 'Nenhum desafio ativo no momento.' });
+  if (!(await limiteEscrita(atleta.id)))
+    return res.status(429).json({ erro: 'Muitas alterações. Aguarde um pouco e tente novamente.' });
+  const doc = await docTreinos(atleta.id);
+  doc.desafio = { desafioId: atual.id, participa: d.participa === true,
+    aparecer: d.participa === true && d.aparecer === true,
+    atualizadoEm: new Date().toISOString() };
+  await salvarDocTreinos(atleta.id, doc);
+  return res.json({ ok: true, ...(await montarDesafio(atleta)) });
+});
+
+// ADM cria/edita o desafio do mês (sessão ADM, mesma do painel).
+const desafio_adm = async (req, res) => {
+  try {
+    if (!(await autenticado(req))) return res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+    if (req.method === 'GET') return res.json({ ok: true, desafio: await desafioAtual() });
+    if (req.method !== 'POST') return res.status(405).json({ erro: 'metodo' });
+    const d = await A.corpo(req);
+    const nome = A.texto(d.nome, 80);
+    const mes = A.texto(d.mes, 7);
+    const metaKm = Math.round((+d.metaKm) * 10) / 10;
+    if (nome.length < 3) return res.status(400).json({ erro: 'Informe o nome do desafio.' });
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ erro: 'Mês inválido (AAAA-MM).' });
+    if (!(metaKm >= 1 && metaKm <= 2000)) return res.status(400).json({ erro: 'Meta precisa estar entre 1 e 2000 km.' });
+    const anterior = await desafioAtual();
+    const mesmo = anterior && anterior.mes === mes;
+    const novo = {
+      id: mesmo ? anterior.id : crypto.randomUUID(),
+      nome, mes, metaKm, descricao: A.texto(d.descricao, 300),
+      ativo: d.ativo !== false,
+      criadoEm: mesmo ? anterior.criadoEm : new Date().toISOString(),
+      atualizadoEm: new Date().toISOString()
+    };
+    await A.kv.putJson('desafio/atual', novo);
+    return res.json({ ok: true, desafio: novo });
+  } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
+};
+
+
 module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me': me, 'perfil': perfil, 'inscricoes': inscricoes, 'pagamentos': pagamentos, 'carteirinha': carteirinha, 'senha': senha, 'validar-carteirinha': validar_carteirinha,
   'solicitar-verificacao': solicitar_verificacao, 'verificar-email': verificar_email,
   'esqueci-senha': esqueci_senha, 'redefinir-senha': redefinir_senha,
-  'exportar-dados': exportar_dados, 'excluir-conta': excluir_conta };
+  'exportar-dados': exportar_dados, 'excluir-conta': excluir_conta,
+  'treinos': treinos, 'desafio': desafio, 'desafio-adm': desafio_adm };

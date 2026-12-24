@@ -83,6 +83,12 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
 .evo-legenda i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .evo-item{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .evo-item .info{flex:1;min-width:180px}
+.medalha{background:linear-gradient(160deg,#FDF6E3,#EDF6DE);border:1px solid #EFE0B8;border-radius:16px;padding:20px;text-align:center;margin:16px 0}
+.medalha .icone{font-size:52px;line-height:1}
+.rank-linha{display:flex;gap:12px;align-items:center;padding:12px 10px;border-bottom:1px solid var(--line)}
+.rank-linha:last-child{border-bottom:0}.rank-linha.eu{background:#EDF6DE;border-radius:10px;font-weight:800}
+.rank-pos{flex:0 0 38px;text-align:center;font-weight:900;font-size:17px}
+.rank-nome{flex:1;min-width:0}.rank-km{font-weight:900;white-space:nowrap}
 @media print{body{background:#FFFFFF}.top,.menu,h1,.sub,#authBox,.nao-imprimir{display:none!important}.layout{grid-template-columns:1fr}.card{border:0;box-shadow:none;margin:0;padding:0}.tela{display:none!important}.tela.imprimir{display:block!important}}
 </style>
 </head>
@@ -152,6 +158,8 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="treino">📋 Plano de Treino</button>
     <button data-tela="checklist">✅ Checklist de Prova</button>
     <button data-tela="evolucao">📈 Minha Evolução</button>
+    <button data-tela="treinos">📓 Meus Treinos</button>
+    <button data-tela="desafio">🏆 Desafio do Mês</button>
     <button data-tela="carteirinha">Minha carteirinha</button>
     <button data-tela="senha">Alterar senha</button>
     <button data-tela="sair">Sair da conta</button>
@@ -349,6 +357,53 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
       </p>
      </div>
      <div id="evoResultado"></div>
+    </div>
+
+
+    <div class="card tela oculto" id="tela-treinos">
+     <h2>📓 Meus Treinos</h2>
+     <p class="sub">Registre seus treinos e acompanhe suas metas. Só você vê os seus registros.</p>
+     <div id="treinosResumo" class="sub">Carregando…</div>
+     <h3 style="margin:22px 0 10px">🎯 Minhas metas</h3>
+     <div class="grid">
+      <label class="grande">Meta semanal (km)<input id="metaSemanal" type="number" inputmode="decimal" min="0" step="1" placeholder="Ex.: 30"></label>
+      <label class="grande">Meta mensal (km)<input id="metaMensal" type="number" inputmode="decimal" min="0" step="1" placeholder="Ex.: 120"></label>
+     </div>
+     <div id="metasProgresso"></div>
+     <p><button class="btn ghost sm" type="button" id="btnSalvarMetas">Salvar metas</button></p>
+     <h3 style="margin:22px 0 10px">➕ Registrar treino</h3>
+     <div class="grid">
+      <label>Data<input id="trData" type="date"></label>
+      <label class="grande">Distância (km)<input id="trDist" type="number" inputmode="decimal" min="0" step="0.1" placeholder="Ex.: 8.5"></label>
+      <div>
+       <label style="margin-bottom:6px">Tempo (h : min : seg)</label>
+       <div class="tempo3">
+        <label>Horas<input id="trH" type="number" inputmode="numeric" min="0" value="0"></label>
+        <label>Min<input id="trM" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+        <label>Seg<input id="trS" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+       </div>
+      </div>
+      <label>Tipo<select id="trTipo">
+       <option value="leve">Leve / regenerativo</option>
+       <option value="intervalado">Intervalado / tiros</option>
+       <option value="ritmo">Ritmo / tempo run</option>
+       <option value="longao">Longão</option>
+       <option value="prova">Prova</option></select></label>
+      <label>Como foi?<select id="trSensacao">
+       <option value="facil">😌 Fácil</option>
+       <option value="moderado" selected>😐 Moderado</option>
+       <option value="forte">🥵 Forte</option></select></label>
+      <label>Observação (opcional)<input id="trObs" type="text" maxlength="200" placeholder="Ex.: treino no parque com a equipe"></label>
+     </div>
+     <p class="erro" id="trErro"></p><p class="ok" id="trOk"></p>
+     <button class="btn" type="button" id="btnRegistrarTreino" style="width:100%">Registrar treino</button>
+     <h3 style="margin:24px 0 10px">Histórico</h3>
+     <div id="listaTreinos" class="sub">Carregando…</div>
+    </div>
+
+    <div class="card tela oculto" id="tela-desafio">
+     <h2>🏆 Desafio do Mês</h2>
+     <div id="desafioConteudo" class="sub">Carregando…</div>
     </div>
 
     <div class="card tela oculto" id="tela-carteirinha">
@@ -997,11 +1052,133 @@ $("#evoInscricao").addEventListener("change",e=>{
 });
 renderizarEvolucao();
 
+// ===== Meus Treinos + Metas + Desafio do Mês (servidor, só os meus dados) =====
+const TIPO_TREINO={leve:"Leve",intervalado:"Intervalado",ritmo:"Ritmo",longao:"Longão",prova:"Prova"};
+const SENSACAO_TREINO={facil:"😌 Fácil",moderado:"😐 Moderado",forte:"🥵 Forte"};
+const fmtKmTr=v=>(+v||0).toLocaleString("pt-BR",{maximumFractionDigits:2})+" km";
+const fmtTempoTreino=seg=>{seg=Math.round(seg);const h=Math.floor(seg/3600),m=Math.floor(seg%3600/60),x=seg%60;
+ return (h?h+":":"")+String(m).padStart(h?2:1,"0")+":"+String(x).padStart(2,"0")};
+const fmtPaceTreino=(seg,km)=>{if(!km)return"—";const p=seg/km;return Math.floor(p/60)+":"+String(Math.round(p%60)).padStart(2,"0")+"/km"};
+function barraMeta(rotulo,feito,meta){
+ if(!meta)return"";
+ const pct=Math.min(100,Math.round(feito/meta*100));
+ return '<div class="check-progresso"><div class="valor">'+fmtKmTr(feito)+' <small style="font-size:17px;color:var(--mut)">de '+fmtKmTr(meta)+'</small></div>'
+  +'<div style="font-weight:800;color:var(--grnd)">'+rotulo+" — "+pct+"%"+(feito>=meta?" 🎉 Meta batida!":"")+'</div>'
+  +'<div class="check-barra"><i style="width:'+pct+'%"></i></div></div>';
+}
+let treinosDados=null;
+function renderizarTreinos(){
+ const j=treinosDados;if(!j)return;
+ const r=j.resumo;
+ $("#treinosResumo").innerHTML='<div class="stats">'
+  +'<div class="stat"><b>'+fmtKmTr(r.semanaKm)+'</b><span>esta semana</span></div>'
+  +'<div class="stat"><b>'+fmtKmTr(r.mesKm)+'</b><span>este mês</span></div>'
+  +'<div class="stat"><b>'+fmtKmTr(r.totalKm)+'</b><span>total registrado</span></div>'
+  +'<div class="stat"><b>'+r.totalTreinos+'</b><span>treinos</span></div></div>';
+ $("#metaSemanal").value=j.metas.semanalKm||"";
+ $("#metaMensal").value=j.metas.mensalKm||"";
+ $("#metasProgresso").innerHTML=barraMeta("Meta da semana",r.semanaKm,j.metas.semanalKm)
+  +barraMeta("Meta do mês",r.mesKm,j.metas.mensalKm)
+  +(!j.metas.semanalKm&&!j.metas.mensalKm?'<p class="sub">Defina uma meta semanal ou mensal para ver seu progresso aqui.</p>':"");
+ $("#listaTreinos").innerHTML=j.registros.length?j.registros.map(t=>
+  '<div class="item"><div class="evo-item"><div class="info"><h3>'+dataBR(t.data)+" · "+fmtKmTr(t.distanciaKm)+'</h3>'
+  +'<div class="meta">'+esc(TIPO_TREINO[t.tipo]||t.tipo)+" · "+fmtTempoTreino(t.tempoSeg)+" · "+fmtPaceTreino(t.tempoSeg,t.distanciaKm)
+  +" · "+esc(SENSACAO_TREINO[t.sensacao]||t.sensacao)
+  +(t.observacao?"<br>"+esc(t.observacao):"")+'</div></div>'
+  +'<button class="btn ghost sm" type="button" data-apagar-treino="'+esc(t.id)+'">Apagar</button></div></div>').join("")
+  :"Nenhum treino registrado ainda. Registre o primeiro acima! 🏃";
+}
+async function carregarTreinos(){
+ treinosDados=await api("/api/atleta/treinos");
+ if(!$("#trData").value)$("#trData").value=new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
+ renderizarTreinos();
+}
+$("#btnRegistrarTreino").onclick=async()=>{
+ $("#trErro").textContent="";$("#trOk").textContent="";
+ const tempoSeg=(+$("#trH").value||0)*3600+(+$("#trM").value||0)*60+(+$("#trS").value||0);
+ try{
+  treinosDados=await api("/api/atleta/treinos",{method:"POST",body:JSON.stringify({
+   acao:"criar",data:$("#trData").value,distanciaKm:+$("#trDist").value,tempoSeg,
+   tipo:$("#trTipo").value,sensacao:$("#trSensacao").value,observacao:$("#trObs").value})});
+  $("#trObs").value="";$("#trOk").textContent="Treino registrado ✅";
+  renderizarTreinos();
+ }catch(e){$("#trErro").textContent=e.message}
+};
+$("#btnSalvarMetas").onclick=async()=>{
+ $("#trErro").textContent="";$("#trOk").textContent="";
+ try{
+  treinosDados=await api("/api/atleta/treinos",{method:"POST",body:JSON.stringify({
+   acao:"metas",semanalKm:+$("#metaSemanal").value||0,mensalKm:+$("#metaMensal").value||0})});
+  $("#trOk").textContent="Metas salvas ✅";renderizarTreinos();
+ }catch(e){$("#trErro").textContent=e.message}
+};
+$("#listaTreinos").addEventListener("click",async e=>{
+ const b=e.target.closest("[data-apagar-treino]");if(!b)return;
+ if(!confirm("Apagar este treino?"))return;
+ try{treinosDados=await api("/api/atleta/treinos",{method:"POST",
+  body:JSON.stringify({acao:"apagar",id:b.dataset.apagarTreino})});renderizarTreinos()}
+ catch(err){alert(err.message)}
+});
+const MESES_DESAFIO=["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+async function carregarDesafio(){
+ const j=await api("/api/atleta/desafio");
+ const box=$("#desafioConteudo");
+ if(!j.desafio){box.innerHTML='<div class="aviso">Nenhum desafio ativo no momento. Fique de olho — a equipe anuncia o próximo desafio do mês! 🏃</div>';return}
+ const d=j.desafio;
+ const [ano,mes]=d.mes.split("-");
+ const pct=Math.min(100,Math.round(j.meuKm/d.metaKm*100));
+ let html='<div class="item"><h3>'+esc(d.nome)+'</h3><div class="meta">'
+  +"📅 "+MESES_DESAFIO[+mes-1]+" de "+ano+" · Meta: <strong>"+fmtKmTr(d.metaKm)+"</strong>"
+  +(d.descricao?"<br>"+esc(d.descricao):"")+"</div></div>";
+ if(j.completo&&j.participo)
+  html+='<div class="medalha"><div class="icone">🏅</div><h3 style="margin:8px 0 4px">Desafio concluído!</h3>'
+   +'<div class="meta">Você completou '+fmtKmTr(j.meuKm)+" de "+fmtKmTr(d.metaKm)+". Parabéns, campeão(ã)! 🎉</div></div>";
+ if(j.participo){
+  html+='<div class="check-progresso"><div class="valor">'+fmtKmTr(j.meuKm)
+   +' <small style="font-size:17px;color:var(--mut)">de '+fmtKmTr(d.metaKm)+'</small></div>'
+   +'<div style="font-weight:800;color:var(--grnd)">Seu progresso — '+pct+"%</div>"
+   +'<div class="check-barra"><i style="width:'+pct+'%"></i></div></div>'
+   +'<p class="sub">Seus treinos registrados em <strong>📓 Meus Treinos</strong> contam automaticamente.</p>';
+ }else{
+  html+='<p class="sub">Entre no desafio e some os km dos seus treinos do mês até bater a meta e ganhar a medalha virtual. 🏅</p>';
+ }
+ html+='<label class="alimento-toggle" style="margin:14px 0"><input type="checkbox" id="desafioAparecer" '+(j.aparecer?"checked":"")+'>'
+  +'<span>Quero aparecer no <strong>ranking da equipe</strong> (só seu nome e o total de km — nenhum outro dado)</span></label>'
+  +'<p style="display:flex;gap:10px;flex-wrap:wrap">'
+  +(j.participo
+    ?'<button class="btn" type="button" id="btnDesafioSalvar">Salvar minha participação</button>'
+     +'<button class="btn ghost" type="button" id="btnDesafioSair">Sair do desafio</button>'
+    :'<button class="btn" type="button" id="btnDesafioEntrar" style="flex:1">🏆 Entrar no desafio</button>')
+  +'</p><p class="erro" id="desafioErro"></p>';
+ if(j.participo){
+  html+='<h3 style="margin:22px 0 10px">Ranking da equipe</h3>';
+  html+=j.ranking.length?j.ranking.map((r,i)=>
+   '<div class="rank-linha'+(r.eu?" eu":"")+'"><span class="rank-pos">'
+   +(i===0?"🥇":i===1?"🥈":i===2?"🥉":(i+1)+"º")+'</span>'
+   +'<span class="rank-nome">'+esc(r.nome)+(r.eu?" (você)":"")+(r.completo?" 🏅":"")+'</span>'
+   +'<span class="rank-km">'+fmtKmTr(r.km)+"</span></div>").join("")
+   :'<p class="sub">Ninguém apareceu no ranking ainda. Marque a opção acima para ser o primeiro!</p>';
+ }
+ box.innerHTML=html;
+ const enviar=async participa=>{
+  try{await api("/api/atleta/desafio",{method:"POST",body:JSON.stringify({
+   participa,aparecer:participa&&$("#desafioAparecer").checked})});
+   await carregarDesafio();}
+  catch(e){$("#desafioErro").textContent=e.message}
+ };
+ const entrar=$("#btnDesafioEntrar");if(entrar)entrar.onclick=()=>enviar(true);
+ const salvar=$("#btnDesafioSalvar");if(salvar)salvar.onclick=()=>enviar(true);
+ const sairBtn=$("#btnDesafioSair");if(sairBtn)sairBtn.onclick=()=>{if(confirm("Sair do desafio? Seu progresso deixa de contar no ranking."))enviar(false)};
+}
+
+
 function mostrarTela(tela){
  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.tela===tela));
  document.querySelectorAll(".tela").forEach(t=>t.classList.toggle("oculto",t.id!=="tela-"+tela));
  if(tela==="evolucao")carregarInscricoesEvolucao();
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao")
+ if(tela==="treinos")carregarTreinos().catch(e=>{$("#treinosResumo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela==="desafio")carregarDesafio().catch(e=>{$("#desafioConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{

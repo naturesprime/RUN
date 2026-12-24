@@ -318,12 +318,30 @@ async function chkCamera(){
  ler();
 }
 
+async function carregarDesafioAdm(){
+ const box=document.getElementById("desafioAtual");if(!box)return;
+ if(!ONLINE){box.textContent="";return}
+ try{
+  const r=await fetch("/api/atleta/desafio-adm");const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.erro||"erro");
+  const f=document.getElementById("formDesafio");
+  if(d.desafio){
+   box.innerHTML="<strong>Atual:</strong> "+esc(d.desafio.nome)+" · "+esc(d.desafio.mes.split("-").reverse().join("/"))
+    +" · meta de "+(+d.desafio.metaKm).toLocaleString("pt-BR")+" km · "+(d.desafio.ativo===false?"<strong>desativado</strong>":"ativo ✅");
+   if(f){f.elements.nome.value=d.desafio.nome;f.elements.mes.value=d.desafio.mes;
+    f.elements.metaKm.value=d.desafio.metaKm;f.elements.descricao.value=d.desafio.descricao||"";
+    f.elements.ativo.checked=d.desafio.ativo!==false}
+  }else box.innerHTML="Nenhum desafio criado ainda. Crie o primeiro abaixo. 🏃";
+ }catch(e){box.textContent="Não consegui carregar o desafio atual. Recarregue a página logado."}
+}
+
 const MENUS=[
  ["dashboard","Visão geral","Resumo da equipe, eventos, inscrições e financeiro","◈"],
  ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
  ["eventos","Eventos e corridas","Criar, editar, publicar, vagas e kits dos eventos","🏁"],
  ["inscricoes","Inscrições","Atletas inscritos por evento, pagamentos e exportações","✎"],
  ["checkin","Check-in QR","Retirada de kit e presença na tenda pelo QR do atleta","📷"],
+ ["desafio","Desafio do Mês","Desafio mensal de km da equipe na Área do Atleta","🏆"],
  ["financeiro","Financeiro","Recebido, pendente e relação de pagamentos","R$"],
  ["mercadopago","Pagamentos","Mercado Pago: Pix/cartão, aprovados, pendentes, rejeitados","▣"],
  ["comprovantes","Comprovantes","Comprovantes registrados nas inscrições","▤"],
@@ -336,7 +354,7 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","comunicacao","relatorios","config"];
 let tela="dashboard",editando=null;
 $("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
 $("#collapse").onclick=()=>$("#side").classList.toggle("mini");
@@ -745,6 +763,41 @@ equipes(){
  ${linhas.map(([eq,d])=>`<tr><td><strong>${esc(eq)}</strong></td><td>${d.atletas.size}</td><td>${d.insc}</td></tr>`).join("")}</table></div>`
  :vazio("Nenhuma equipe ainda — as equipes nascem das inscrições registradas.");
 },
+desafio(){
+ const mesAtual=new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}).slice(0,7);
+ $("#view").innerHTML=`
+ <div class="chart" style="max-width:640px">
+  <h3>🏆 Desafio mensal da equipe</h3>
+  <p class="sub">Os atletas entram pelo menu <strong>🏆 Desafio do Mês</strong> na Área do Atleta. Os km vêm dos treinos que eles registram em <strong>📓 Meus Treinos</strong>; quem bater a meta ganha a medalha virtual e o ranking mostra só nome + km de quem aceitar aparecer.</p>
+  ${ONLINE?"":'<p class="sub"><strong>Abra o painel pelo endereço da Vercel, logado</strong>, para criar ou editar o desafio.</p>'}
+  <div id="desafioAtual" class="sub" style="margin:12px 0">Carregando desafio atual…</div>
+  <form id="formDesafio">
+   <label>Nome do desafio<input name="nome" required placeholder="Ex.: 100 km em janeiro" maxlength="80"></label>
+   <div style="display:flex;gap:12px;flex-wrap:wrap">
+    <label style="flex:1;min-width:160px">Mês<input name="mes" type="month" required value="${mesAtual}"></label>
+    <label style="flex:1;min-width:160px">Meta (km)<input name="metaKm" type="number" min="1" max="2000" step="1" required placeholder="Ex.: 100"></label>
+   </div>
+   <label>Descrição (opcional)<input name="descricao" maxlength="300" placeholder="Ex.: Some seus treinos do mês e ganhe a medalha virtual!"></label>
+   <label style="display:flex;gap:10px;align-items:center;font-weight:600;margin:12px 0">
+    <input type="checkbox" name="ativo" checked style="width:auto"> Desafio ativo (visível para os atletas)</label>
+   <p class="erro" id="desafioErro" style="color:#C0392B;min-height:20px"></p>
+   <button class="btn" type="submit">Salvar desafio</button>
+  </form>
+  <p class="sub" style="margin-top:14px">Editar o desafio do <strong>mesmo mês</strong> mantém os participantes. Criar um desafio de <strong>outro mês</strong> começa uma nova edição (os atletas entram de novo).</p>
+ </div>`;
+ carregarDesafioAdm();
+ $("#formDesafio").onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(e.target);
+  const r=await fetch("/api/atleta/desafio-adm",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({nome:f.get("nome"),mes:f.get("mes"),metaKm:+f.get("metaKm"),
+    descricao:f.get("descricao"),ativo:f.get("ativo")==="on"})});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok){toast("Desafio salvo 🏆");carregarDesafioAdm()}
+  else $("#desafioErro").textContent=d.erro||"Erro ao salvar o desafio.";
+ };
+},
+
 patrocinadores(){
  garantirPatrocinadores();
  const linhas=DB.patrocinadores.map(p=>`<tr><td>${p.imagem?`<img src="${esc(p.imagem)}" alt="" style="width:44px;height:44px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">`:""}<strong>${esc(p.nome)}</strong></td><td>${p.instagram?`<a href="${esc(p.link||"#")}" target="_blank" rel="noopener">${esc(p.instagram)}</a>`:"—"}</td><td>${esc(p.descricao||"")}</td><td><button class="btn ghost" onclick="removerPatrocinador('${p.id}')">Remover</button></td></tr>`).join("");
