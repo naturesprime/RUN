@@ -1119,7 +1119,7 @@ function renderizarEvolucao(){
  const recordes=evoRecordes(ord),prev=evoPrevisoes(ord);
  const idsRp=new Set(recordes.map(r=>r.id));
  let html='<h3 style="margin:20px 0 10px">🏆 Seus recordes pessoais (RP)</h3><div class="stats">'
-  +recordes.map(r=>'<div class="stat"><b>'+fmtTempo(r.tempoSeg)+'</b><span>'+evoRotuloDist(r.distKm)+" · "+fmtPace(evoPace(r))+"<br>"+esc(r.prova||"")+"</span></div>").join("")
+  +recordes.map(r=>'<div class="stat"><b>'+fmtTempo(r.tempoSeg)+'</b><span>'+evoRotuloDist(r.distKm)+" · "+fmtPace(evoPace(r))+"<br>"+esc(r.prova||"")+'</span><p class="nao-imprimir" style="margin:10px 0 0"><button class="btn ghost sm" type="button" data-cert-rp="'+esc(r.id)+'">🎓 Certificado</button></p></div>').join("")
   +"</div>";
  const graf=evoGraficoSvg(ord);
  if(graf)html+='<h3 style="margin:22px 0 10px">📈 Evolução do pace</h3>'+graf;
@@ -1135,6 +1135,12 @@ function renderizarEvolucao(){
  box.innerHTML=html;
 }
 $("#evoResultado").addEventListener("click",e=>{
+ const bc=e.target.closest("button[data-cert-rp]");
+ if(bc){const r=evoRegs.find(x=>x.id===bc.dataset.certRp);
+  if(r)gerarCertificado({titulo:"Recorde Pessoal (RP)",conquista:"Novo recorde pessoal nos "+evoRotuloDist(r.distKm),
+   detalhes:[fmtTempo(r.tempoSeg)+" · "+fmtPace(evoPace(r)),r.prova||"Prova registrada"],data:r.data,
+   arquivo:"certificado-rp-"+evoRotuloDist(r.distKm).replace(/[^0-9]/g,"")+"km"});
+  return}
  const b=e.target.closest("button[data-apagar-evo]");if(!b)return;
  const r=evoRegs.find(x=>x.id===b.dataset.apagarEvo);
  if(!confirm("Apagar este registro? "+(r?(r.prova||"prova")+" — "+fmtTempo(r.tempoSeg):"")))return;
@@ -1210,7 +1216,13 @@ function renderizarTreinos(){
   +'<div class="stat"><b>'+fmtKmTr(r.semanaKm)+'</b><span>esta semana</span></div>'
   +'<div class="stat"><b>'+fmtKmTr(r.mesKm)+'</b><span>este mês</span></div>'
   +'<div class="stat"><b>'+fmtKmTr(r.totalKm)+'</b><span>total registrado</span></div>'
-  +'<div class="stat"><b>'+r.totalTreinos+'</b><span>treinos</span></div></div>';
+  +'<div class="stat"><b>'+r.totalTreinos+'</b><span>treinos</span></div></div>'
+  +(r.mesKm>0?'<p style="margin:14px 0 0"><button class="btn ghost sm" type="button" id="btnCertMes">🎓 Certificado do resumo do mês</button></p>':"");
+ const btnCertMes=$("#btnCertMes");
+ if(btnCertMes)btnCertMes.onclick=()=>{const hoje=new Date();
+  gerarCertificado({titulo:"Resumo do Mês",conquista:fmtKmTr(r.mesKm)+" corridos neste mês",
+   detalhes:[r.totalTreinos+" treino(s) registrado(s) no total","Total geral: "+fmtKmTr(r.totalKm)],
+   data:hoje.toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}),arquivo:"certificado-resumo-do-mes"});}
  $("#metaSemanal").value=j.metas.semanalKm||"";
  $("#metaMensal").value=j.metas.mensalKm||"";
  $("#metasProgresso").innerHTML=barraMeta("Meta da semana",r.semanaKm,j.metas.semanalKm)
@@ -1221,6 +1233,7 @@ function renderizarTreinos(){
   +'<div class="meta">'+esc(TIPO_TREINO[t.tipo]||t.tipo)+" · "+fmtTempoTreino(t.tempoSeg)+" · "+fmtPaceTreino(t.tempoSeg,t.distanciaKm)
   +" · "+esc(SENSACAO_TREINO[t.sensacao]||t.sensacao)
   +(t.observacao?"<br>"+esc(t.observacao):"")+'</div></div>'
+  +(t.tipo==="prova"?'<button class="btn ghost sm" type="button" data-cert-treino="'+esc(t.id)+'">🎓 Certificado</button>':"")
   +'<button class="btn ghost sm" type="button" data-apagar-treino="'+esc(t.id)+'">Apagar</button></div></div>').join("")
   :"Nenhum treino registrado ainda. Registre o primeiro acima! 🏃";
 }
@@ -1249,6 +1262,12 @@ $("#btnSalvarMetas").onclick=async()=>{
  }catch(e){$("#trErro").textContent=e.message}
 };
 $("#listaTreinos").addEventListener("click",async e=>{
+ const bc=e.target.closest("[data-cert-treino]");
+ if(bc){const t=(treinosDados&&treinosDados.registros||[]).find(x=>x.id===bc.dataset.certTreino);
+  if(t)gerarCertificado({titulo:"Participação em Prova",conquista:"Completou "+fmtKmTr(t.distanciaKm),
+   detalhes:["Tempo registrado: "+fmtTempoTreino(t.tempoSeg)+" · "+fmtPaceTreino(t.tempoSeg,t.distanciaKm),
+    t.observacao||"Prova registrada pelo atleta"],data:t.data,arquivo:"certificado-prova"});
+  return}
  const b=e.target.closest("[data-apagar-treino]");if(!b)return;
  if(!confirm("Apagar este treino?"))return;
  try{treinosDados=await api("/api/atleta/treinos",{method:"POST",
@@ -1256,8 +1275,9 @@ $("#listaTreinos").addEventListener("click",async e=>{
  catch(err){alert(err.message)}
 });
 const MESES_DESAFIO=["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+let desafioDados=null;
 async function carregarDesafio(){
- const j=await api("/api/atleta/desafio");
+ const j=await api("/api/atleta/desafio");desafioDados=j;
  const box=$("#desafioConteudo");
  if(!j.desafio){box.innerHTML='<div class="aviso">Nenhum desafio ativo no momento. Fique de olho — a equipe anuncia o próximo desafio do mês! 🏃</div>';return}
  const d=j.desafio;
@@ -1268,7 +1288,8 @@ async function carregarDesafio(){
   +(d.descricao?"<br>"+esc(d.descricao):"")+"</div></div>";
  if(j.completo&&j.participo)
   html+='<div class="medalha"><div class="icone">🏅</div><h3 style="margin:8px 0 4px">Desafio concluído!</h3>'
-   +'<div class="meta">Você completou '+fmtKmTr(j.meuKm)+" de "+fmtKmTr(d.metaKm)+". Parabéns, campeão(ã)! 🎉</div></div>";
+   +'<div class="meta">Você completou '+fmtKmTr(j.meuKm)+" de "+fmtKmTr(d.metaKm)+'. Parabéns, campeão(ã)! 🎉</div>'
+   +'<p style="margin:14px 0 0"><button class="btn" type="button" id="btnCertDesafio">🎓 Gerar meu certificado</button></p></div>';
  if(j.participo){
   html+='<div class="check-progresso"><div class="valor">'+fmtKmTr(j.meuKm)
    +' <small style="font-size:17px;color:var(--mut)">de '+fmtKmTr(d.metaKm)+'</small></div>'
@@ -1302,6 +1323,11 @@ async function carregarDesafio(){
    await carregarDesafio();}
   catch(e){$("#desafioErro").textContent=e.message}
  };
+ const btnCert=$("#btnCertDesafio");
+ if(btnCert)btnCert.onclick=()=>gerarCertificado({titulo:"Desafio do Mês Concluído",
+  conquista:d.nome,detalhes:[fmtKmTr(j.meuKm)+" corridos · meta de "+fmtKmTr(d.metaKm),
+  MESES_DESAFIO[+mes-1]+" de "+ano],data:new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"}),
+  arquivo:"certificado-desafio-do-mes"});
  const entrar=$("#btnDesafioEntrar");if(entrar)entrar.onclick=()=>enviar(true);
  const salvar=$("#btnDesafioSalvar");if(salvar)salvar.onclick=()=>enviar(true);
  const sairBtn=$("#btnDesafioSair");if(sairBtn)sairBtn.onclick=()=>{if(confirm("Sair do desafio? Seu progresso deixa de contar no ranking."))enviar(false)};
@@ -1320,7 +1346,8 @@ async function carregarTreinoes(){
   const vagas=t.vagas?(t.vagasRestantes>0?t.vagasRestantes+" vaga(s) restante(s) de "+t.vagas:"Lotado — lista de espera aberta"):"Sem limite de vagas";
   let acao="";
   if(cancelado)acao='<span class="badge red">Treinão cancelado</span>';
-  else if(t.presencaMarcada)acao='<span class="badge ok">✅ Presença marcada</span>';
+  else if(t.presencaMarcada)acao='<span class="badge ok">✅ Presença marcada</span> '
+   +'<button class="btn ghost sm" type="button" data-cert-treinao="'+esc(t.id)+'">🎓 Certificado</button>';
   else if(t.minhaSituacao==="confirmado")acao='<span class="badge ok">✅ Você está confirmado(a)</span> '
    +'<button class="btn ghost sm" type="button" data-treinao-cancelar="'+esc(t.id)+'">Cancelar minha presença</button>';
   else if(t.minhaSituacao==="espera")acao='<span class="badge">⏳ Você está na lista de espera (posição '+esc(t.minhaPosicaoEspera)+')</span> '
@@ -1341,9 +1368,130 @@ async function carregarTreinoes(){
    await carregarTreinoes();}
   catch(e){const el=$("#treinoesErro");if(el)el.textContent=e.message;else alert(e.message)}
  };
+ box.querySelectorAll("[data-cert-treinao]").forEach(b=>b.onclick=()=>{
+  const t=j.treinoes.find(x=>x.id===b.dataset.certTreinao);if(!t)return;
+  gerarCertificado({titulo:"Participação no Treinão da Equipe",conquista:t.titulo,
+   detalhes:[fmtDataHoraTreinao(t.dataHora)+" · "+t.local,
+    t.distancias?"Distância(s): "+t.distancias:"Treino com a equipe Nature's Prime Run"],
+   data:String(t.dataHora||"").slice(0,10),arquivo:"certificado-treinao"});});
  box.querySelectorAll("[data-treinao-confirmar]").forEach(b=>b.onclick=()=>agir("confirmar",b.dataset.treinaoConfirmar));
  box.querySelectorAll("[data-treinao-cancelar]").forEach(b=>{b.onclick=()=>{
   if(confirm("Cancelar sua presença neste treinão?"))agir("cancelar",b.dataset.treinaoCancelar)}});
+}
+
+// ===== Certificado Digital (imagem gerada no navegador, sem backend) =====
+// CERTIFICADO-INICIO
+function certQuebrarTexto(ctx,texto,larguraMax){
+ const palavras=String(texto||"").trim().split(/\s+/).filter(Boolean),linhas=[];let linha="";
+ for(const palavra of palavras){
+  const teste=linha?linha+" "+palavra:palavra;
+  if(ctx.measureText(teste).width<=larguraMax||!linha)linha=teste;
+  else{linhas.push(linha);linha=palavra}
+ }
+ if(linha)linhas.push(linha);
+ return linhas.length?linhas:[""];
+}
+function certFonteQueCabe(ctx,texto,peso,tamanhoMax,tamanhoMin,larguraMax,familia){
+ let tamanho=tamanhoMax;
+ while(tamanho>tamanhoMin){
+  ctx.font=peso+" "+tamanho+"px "+familia;
+  if(ctx.measureText(texto).width<=larguraMax)break;
+  tamanho-=4;
+ }
+ ctx.font=peso+" "+tamanho+"px "+familia;
+ return tamanho;
+}
+function certValidar(dados){
+ if(!dados||!String(dados.nome||"").trim())return "Entre na sua conta para gerar o certificado com seu nome.";
+ if(!String(dados.conquista||"").trim())return "Ainda não há conquista registrada para gerar este certificado.";
+ return "";
+}
+function desenharCertificado(ctx,W,H,dados){
+ const familia="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+ const verde="#57851F",verdeClaro="#8BCB35",dourado="#B7791F",texto="#171A18",cinza="#5A635A";
+ ctx.fillStyle="#FFFFFF";ctx.fillRect(0,0,W,H);
+ // faixas e molduras
+ ctx.fillStyle="#EDF6DE";ctx.fillRect(0,0,W,190);ctx.fillRect(0,H-170,W,170);
+ ctx.strokeStyle=verde;ctx.lineWidth=10;ctx.strokeRect(34,34,W-68,H-68);
+ ctx.strokeStyle=dourado;ctx.lineWidth=3;ctx.strokeRect(58,58,W-116,H-116);
+ ctx.strokeStyle=verdeClaro;ctx.lineWidth=2;ctx.strokeRect(72,72,W-144,H-144);
+ // cantos dourados
+ ctx.fillStyle=dourado;
+ for(const [x,y] of [[34,34],[W-34,34],[34,H-34],[W-34,H-34]]){
+  ctx.beginPath();ctx.arc(x,y,13,0,Math.PI*2);ctx.fill();
+ }
+ ctx.textAlign="center";ctx.textBaseline="middle";
+ // medalha simples
+ ctx.beginPath();ctx.arc(W/2,205,62,0,Math.PI*2);ctx.fillStyle="#FDF6E3";ctx.fill();
+ ctx.lineWidth=6;ctx.strokeStyle=dourado;ctx.stroke();
+ ctx.beginPath();ctx.arc(W/2,205,46,0,Math.PI*2);ctx.strokeStyle=verdeClaro;ctx.lineWidth=3;ctx.stroke();
+ ctx.font="52px "+familia;ctx.fillText("🏅",W/2,208);
+ ctx.fillStyle=verde;ctx.font="900 44px "+familia;
+ ctx.fillText("NATURE'S PRIME RUN",W/2,325);
+ ctx.fillStyle=dourado;ctx.font="800 25px "+familia;
+ ctx.fillText("E Q U I P E   D E   C O R R I D A",W/2,368);
+ ctx.fillStyle=texto;ctx.font="900 64px "+familia;
+ ctx.fillText("CERTIFICADO",W/2,455);
+ ctx.fillStyle=verde;ctx.font="900 38px "+familia;
+ ctx.fillText("DE CONQUISTA",W/2,512);
+ // linha divisória
+ ctx.strokeStyle=dourado;ctx.lineWidth=4;
+ ctx.beginPath();ctx.moveTo(W/2-190,558);ctx.lineTo(W/2+190,558);ctx.stroke();
+ ctx.fillStyle=cinza;ctx.font="600 30px "+familia;
+ ctx.fillText("Certificamos que",W/2,612);
+ // nome (reduz a fonte e quebra se for muito longo)
+ const nome=String(dados.nome||"").trim();
+ certFonteQueCabe(ctx,nome,"900",62,34,W-220,familia);
+ ctx.fillStyle=texto;
+ const linhasNome=certQuebrarTexto(ctx,nome,W-220).slice(0,2);
+ linhasNome.forEach((linha,i)=>ctx.fillText(linha,W/2,682+i*66));
+ let y=682+linhasNome.length*66+28;
+ ctx.fillStyle=cinza;ctx.font="600 29px "+familia;
+ ctx.fillText("conquistou",W/2,y);y+=58;
+ ctx.fillStyle=verde;
+ certFonteQueCabe(ctx,String(dados.titulo||"Conquista"),"900",46,30,W-220,familia);
+ ctx.fillText(String(dados.titulo||"Conquista"),W/2,y);y+=72;
+ ctx.fillStyle=texto;ctx.font="800 40px "+familia;
+ for(const linha of certQuebrarTexto(ctx,String(dados.conquista||""),W-240).slice(0,3)){
+  ctx.fillText(linha,W/2,y);y+=52;
+ }
+ y+=18;ctx.fillStyle=cinza;ctx.font="600 31px "+familia;
+ for(const detalhe of (dados.detalhes||[]).filter(Boolean).slice(0,3)){
+  for(const linha of certQuebrarTexto(ctx,String(detalhe),W-260).slice(0,2)){
+   ctx.fillText(linha,W/2,y);y+=44;
+  }
+ }
+ const dataTexto=dados.data?String(dados.data).slice(0,10).split("-").reverse().join("/"):"";
+ if(dataTexto){ctx.fillStyle=texto;ctx.font="800 30px "+familia;
+  ctx.fillText("Data: "+dataTexto,W/2,Math.max(y+26,H-300));}
+ ctx.fillStyle=verde;ctx.font="900 34px "+familia;
+ ctx.fillText("@naturesprime_run",W/2,H-238);
+ ctx.fillStyle=cinza;ctx.font="600 23px "+familia;
+ ctx.fillText("Certificado de conquista pessoal/equipe, gerado pelo atleta",W/2,H-192);
+ ctx.fillText("Não é documento oficial da organizadora da prova.",W/2,H-158);
+ return {largura:W,altura:H,linhasNome:linhasNome.length};
+}
+// CERTIFICADO-FIM
+function gerarCertificado(dados){
+ const completo=Object.assign({},dados,{nome:(atleta&&atleta.nome)||""});
+ const erro=certValidar(completo);
+ if(erro){alert(erro);return}
+ const W=1080,H=1350,cv=document.createElement("canvas");
+ cv.width=W;cv.height=H;
+ desenharCertificado(cv.getContext("2d"),W,H,completo);
+ const arquivo=(dados.arquivo||"certificado-natures-prime-run")+".png";
+ cv.toBlob(async blob=>{
+  if(!blob){alert("Não foi possível gerar a imagem neste aparelho.");return}
+  const arquivoFile=new File([blob],arquivo,{type:"image/png"});
+  // Compartilhar quando o aparelho permite (story/WhatsApp); senão, baixar.
+  if(navigator.canShare&&navigator.canShare({files:[arquivoFile]})){
+   try{await navigator.share({files:[arquivoFile],title:"Meu certificado — Nature's Prime Run",
+     text:"Minha conquista na Nature's Prime Run 🏃💚 @naturesprime_run"});return}
+   catch(e){if(e&&e.name==="AbortError")return}
+  }
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+  a.download=arquivo;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+ },"image/png");
 }
 
 function mostrarTela(tela){
