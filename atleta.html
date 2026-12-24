@@ -96,6 +96,9 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
 .rank-linha:last-child{border-bottom:0}.rank-linha.eu{background:#EDF6DE;border-radius:10px;font-weight:800}
 .rank-pos{flex:0 0 38px;text-align:center;font-weight:900;font-size:17px}
 .rank-nome{flex:1;min-width:0}.rank-km{font-weight:900;white-space:nowrap}
+.clima-box{background:#F2F8E8;border:1px solid #CFE8AC;border-radius:14px;padding:14px 16px;font-size:14.5px;line-height:1.6;margin:14px 0}
+.clima-box.alerta{background:#FDF1F0;border-color:#F3C6C0}
+.clima-box .temp{font-size:30px;font-weight:900;line-height:1.1}
 @media print{body{background:#FFFFFF}.top,.menu,h1,.sub,#authBox,.nao-imprimir{display:none!important}.layout{grid-template-columns:1fr}.card{border:0;box-shadow:none;margin:0;padding:0}.tela{display:none!important}.tela.imprimir{display:block!important}}
 </style>
 </head>
@@ -164,6 +167,7 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
     <button data-tela="pace">🏃 Calculadora de Pace</button>
     <button data-tela="treino">📋 Plano de Treino</button>
     <button data-tela="checklist">✅ Checklist de Prova</button>
+    <button data-tela="hidratacao">💧 Hidratação e Gel</button>
     <button data-tela="evolucao">📈 Minha Evolução</button>
     <button data-tela="treinos">📓 Meus Treinos</button>
     <button data-tela="desafio">🏆 Desafio do Mês</button>
@@ -328,8 +332,46 @@ table.treinos td:last-child{text-align:right;font-weight:800;white-space:nowrap}
       </p>
      </div>
      <div class="aviso">⚠️ <strong>Regra de ouro: nada novo no dia da prova</strong> — nem tênis, nem roupa, nem comida, nem gel. Use só o que você já testou nos treinos. E leve <strong>documento com foto + QR de check-in</strong> (está em Minhas inscrições).</div>
+     <div class="nao-imprimir">
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin:0">
+       <button class="btn ghost" type="button" id="btnClimaChecklist">🌦️ Ver clima da largada</button>
+      </p>
+      <div id="checkClima"></div>
+     </div>
      <div id="checklistResumo"></div>
      <div id="checklistResultado"></div>
+    </div>
+
+    <div class="card tela oculto" id="tela-hidratacao">
+     <h2>💧 Hidratação e Gel</h2>
+     <p class="sub">Quanto de água e quantos géis levar, conforme a distância, seu tempo previsto e a temperatura do dia.</p>
+     <label style="margin-bottom:6px">Distâncias rápidas</label>
+     <div class="opcoes" id="hidDistancias">
+      <button type="button" data-v="5">5 km</button><button type="button" data-v="10">10 km</button>
+      <button type="button" data-v="15">15 km</button><button type="button" data-v="21.0975">21 km</button>
+      <button type="button" data-v="42.195">42 km</button>
+     </div>
+     <div class="grid">
+      <label class="grande">Distância (km)<input id="hidDist" type="number" inputmode="decimal" min="0" step="0.1" value="21.1"></label>
+      <div>
+       <label style="margin-bottom:6px">Tempo previsto (h : min)</label>
+       <div class="tempo3" style="grid-template-columns:1fr 1fr">
+        <label>Horas<input id="hidH" type="number" inputmode="numeric" min="0" value="2"></label>
+        <label>Min<input id="hidM" type="number" inputmode="numeric" min="0" max="59" value="0"></label>
+       </div>
+      </div>
+      <label class="grande">Temperatura prevista (°C)<input id="hidTemp" type="number" inputmode="decimal" step="1" value="25"></label>
+     </div>
+     <div class="grid">
+      <label>Cidade da prova/treino (opcional — busca a temperatura)<input id="hidCidade" type="text" placeholder="Ex.: Anápolis"></label>
+      <label>Data e hora da largada (opcional)<input id="hidData" type="datetime-local"></label>
+     </div>
+     <p style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 0">
+      <button class="btn ghost" type="button" id="btnClimaHidratacao">🌦️ Buscar clima e preencher a temperatura</button>
+     </p>
+     <div id="hidClima"></div>
+     <div id="hidResultado"></div>
+     <div class="aviso">⚠️ <strong>Orientação geral, não prescrição médica nem nutricional.</strong> Beba conforme a sede, em goles pequenos, e não force água além do necessário (excesso também faz mal). Teste água, isotônico e gel <strong>nos treinos</strong> — nada novo no dia da prova. Quem tem condição de saúde, usa remédio contínuo ou sente mal-estar deve procurar orientação profissional.</div>
     </div>
 
     <div class="card tela oculto" id="tela-evolucao">
@@ -1079,6 +1121,199 @@ $("#btnLimparChecklist").onclick=()=>{
 };
 renderizarChecklist();
 
+// ===== Clima (Open-Meteo, gratuito e sem chave) + Hidratação/Gel =====
+// Só a cidade informada pelo atleta é enviada à fonte do clima — nenhum dado pessoal.
+// CLIMA-INICIO
+function candidatosCidade(local){
+ const texto=String(local||"").trim();
+ if(!texto)return[];
+ const partes=texto.split(/\s+[—–-]\s+|,/).map(p=>p.trim()).filter(p=>p.length>=2);
+ const lista=[];
+ for(const p of [texto,...partes])if(!lista.includes(p))lista.push(p);
+ return lista;
+}
+function descricaoClima(codigo){
+ const c=Number(codigo);
+ if(c===0)return"☀️ Céu limpo";
+ if(c===1||c===2)return"🌤️ Parcialmente nublado";
+ if(c===3)return"☁️ Nublado";
+ if(c===45||c===48)return"🌫️ Neblina";
+ if(c>=51&&c<=57)return"🌦️ Garoa";
+ if(c>=61&&c<=67)return"🌧️ Chuva";
+ if(c>=80&&c<=82)return"🌦️ Pancadas de chuva";
+ if(c>=95)return"⛈️ Tempestade";
+ return"🌡️ Tempo variável";
+}
+function avaliarClima(p){
+ const sens=(p&&p.sensacao!=null)?p.sensacao:(p?p.temperatura:0);
+ const dicas=[];
+ let nivel="ok";
+ if(sens>=35){nivel="alerta";dicas.push("🥵 Calor muito forte: reduza o ritmo alvo, hidrate-se antes e durante, use boné/protetor e considere encurtar o esforço. Mal-estar = pare e procure ajuda.")}
+ else if(sens>=30){nivel="atencao";dicas.push("🥵 Calor forte: largue mais devagar que o planejado, beba em todos os postos e reforce protetor solar e boné.")}
+ else if(sens>=25)dicas.push("🌡️ Dia quente: hidratação caprichada e protetor solar; ajuste o ritmo se o corpo pedir.");
+ else if(sens<=12)dicas.push("🧥 Dia frio: aqueça bem, use camada que possa tirar depois da largada e não esqueça de beber água mesmo sem sede.");
+ else dicas.push("✅ Temperatura boa para correr. Mantenha seu plano e a hidratação normal.");
+ if(p&&p.chuvaProb>=60){if(nivel==="ok")nivel="atencao";dicas.push("🌧️ Chance alta de chuva: tênis com boa aderência, roupa seca para depois e cuidado com piso escorregadio.")}
+ else if(p&&p.chuvaProb>=30)dicas.push("🌦️ Pode chover: leve roupa seca para depois da chegada.");
+ if(p&&p.umidade>=80&&sens>=25)dicas.push("💦 Umidade alta: o suor evapora pior — ritmo mais conservador e isotônico/sódio como treinou.");
+ if(p&&p.vento>=30)dicas.push("💨 Vento forte: em trechos contra o vento, segure o ritmo e corra em grupo se puder.");
+ return{nivel,dicas};
+}
+function escolherHoraPrevisao(horarios,alvoISO){
+ if(!Array.isArray(horarios)||!horarios.length||!alvoISO)return-1;
+ const alvo=new Date(alvoISO).getTime();
+ if(isNaN(alvo))return-1;
+ let melhor=-1,menorDif=Infinity;
+ horarios.forEach((h,i)=>{
+  const t=new Date(h).getTime();
+  if(isNaN(t))return;
+  const dif=Math.abs(t-alvo);
+  if(dif<menorDif){menorDif=dif;melhor=i}
+ });
+ return menorDif<=90*60000?melhor:-1;
+}
+async function buscarPrevisao(local,dataHoraISO,fetchFn){
+ const buscar=fetchFn||fetch;
+ const candidatos=candidatosCidade(local);
+ if(!candidatos.length)throw new Error("Informe a cidade/local para ver o clima.");
+ if(!dataHoraISO)throw new Error("Informe a data e a hora da largada para ver o clima.");
+ const alvo=new Date(dataHoraISO);
+ if(isNaN(alvo))throw new Error("Data/hora inválida.");
+ const hoje=new Date();hoje.setHours(0,0,0,0);
+ const diaAlvo=new Date(alvo);diaAlvo.setHours(0,0,0,0);
+ const dias=Math.round((diaAlvo-hoje)/86400000);
+ if(dias<0)throw new Error("Essa data já passou — a previsão é só para datas futuras.");
+ if(dias>15)throw new Error("A previsão do tempo só alcança os próximos 16 dias. Tente de novo mais perto da prova.");
+ let lugar=null;
+ for(const nome of candidatos){
+  const r=await buscar("https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent(nome)+"&count=1&language=pt&format=json");
+  if(!r.ok)continue;
+  const j=await r.json();
+  if(j&&j.results&&j.results.length){lugar=j.results[0];break}
+ }
+ if(!lugar)throw new Error("Não encontrei essa cidade. Tente só o nome da cidade, ex.: Anápolis.");
+ const dataISO=String(dataHoraISO).slice(0,10);
+ const url="https://api.open-meteo.com/v1/forecast?latitude="+lugar.latitude+"&longitude="+lugar.longitude
+  +"&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m"
+  +"&timezone=auto&start_date="+dataISO+"&end_date="+dataISO;
+ const r2=await buscar(url);
+ if(!r2.ok)throw new Error("A fonte do clima não respondeu agora.");
+ const j2=await r2.json();
+ const h=j2&&j2.hourly;
+ if(!h||!Array.isArray(h.time))throw new Error("A fonte do clima não retornou previsão para esse dia.");
+ const i=escolherHoraPrevisao(h.time,dataHoraISO);
+ if(i<0)throw new Error("Sem previsão para esse horário.");
+ const num=(arr)=>arr&&arr[i]!=null?Number(arr[i]):null;
+ return{cidade:lugar.name+(lugar.admin1?" — "+lugar.admin1:""),horario:h.time[i],
+  temperatura:num(h.temperature_2m),sensacao:num(h.apparent_temperature),
+  umidade:num(h.relative_humidity_2m),chuvaProb:num(h.precipitation_probability),
+  codigo:num(h.weather_code),vento:num(h.wind_speed_10m)};
+}
+// CLIMA-FIM
+// HIDRATACAO-INICIO
+function calcHidratacao(distKm,tempoMin,tempC){
+ const dist=parseFloat(distKm),tempo=parseFloat(tempoMin),temp=parseFloat(tempC);
+ if(!(dist>0)||!(tempo>0)||isNaN(temp))return null;
+ const horas=tempo/60;
+ let faixa;
+ if(temp<18)faixa=[400,600];
+ else if(temp<25)faixa=[500,750];
+ else if(temp<30)faixa=[650,900];
+ else faixa=[800,1000];
+ const aguaTotalMl=[Math.round(faixa[0]*horas/50)*50,Math.round(faixa[1]*horas/50)*50];
+ const gelMinutos=[];
+ if(tempo>=60)for(let t=45;t<=tempo-15;t+=35)gelMinutos.push(t);
+ const alertas=[];
+ if(temp>=35)alertas.push("🥵 Calor extremo: considere reduzir ritmo/distância, hidrate-se antes, use boné e protetor, e pare se sentir mal-estar, tontura ou confusão.");
+ else if(temp>=30)alertas.push("🥵 Calor forte: aumente a água dentro da faixa, inclua isotônico/sódio como treinou e largue mais devagar.");
+ if(tempo>=90)alertas.push("🧂 Esforço longo: inclua sódio (isotônico ou cápsula, como você já testou) — só água por muitas horas pode diluir o sódio do corpo.");
+ if(tempo<45)alertas.push("⏱️ Esforço curto: para a maioria, água antes/depois basta; durante, goles pequenos se tiver sede.");
+ alertas.push("💧 Não force além da sede nem passe de ~1 litro por hora: excesso de água também faz mal.");
+ return{distKm:dist,tempoMin:tempo,tempC:temp,horas,
+  aguaMlPorHora:faixa,aguaTotalMl,gelMinutos,gelQuantidade:gelMinutos.length,alertas};
+}
+// HIDRATACAO-FIM
+const fmtMl=ml=>ml>=1000?(ml/1000).toFixed(1).replace(".",",")+" L":ml+" ml";
+function htmlClima(p){
+ const av=avaliarClima(p);
+ const arred=v=>v==null?"—":Math.round(v);
+ return '<div class="clima-box'+(av.nivel==="alerta"?" alerta":"")+'">'
+  +'<div class="temp">'+descricaoClima(p.codigo)+" "+arred(p.temperatura)+"°C</div>"
+  +"<strong>"+esc(p.cidade)+"</strong> · "+esc(fmtDataHoraCurta(new Date(p.horario)))
+  +"<br>Sensação: <strong>"+arred(p.sensacao)+"°C</strong> · Umidade: <strong>"+arred(p.umidade)+"%</strong>"
+  +" · Chuva: <strong>"+arred(p.chuvaProb)+"%</strong> · Vento: <strong>"+arred(p.vento)+" km/h</strong>"
+  +av.dicas.map(d=>"<br>"+esc(d)).join("")
+  +'<br><small>Previsão do Open-Meteo para a hora da largada — pode mudar. Confira de novo na véspera.</small></div>';
+}
+const cacheClima={};
+async function mostrarClima(boxId,local,dataHoraISO,aoCarregar){
+ const box=document.getElementById(boxId);
+ if(!box)return null;
+ const chave=String(local||"").trim().toLowerCase()+"|"+String(dataHoraISO||"").slice(0,13);
+ box.innerHTML='<div class="clima-box">🌦️ Buscando a previsão do tempo…</div>';
+ try{
+  if(!cacheClima[chave])cacheClima[chave]=await buscarPrevisao(local,dataHoraISO);
+  const p=cacheClima[chave];
+  box.innerHTML=htmlClima(p);
+  if(aoCarregar)aoCarregar(p);
+  return p;
+ }catch(e){
+  delete cacheClima[chave];
+  box.innerHTML='<div class="clima-box alerta">⚠️ '+esc(e.message||"Não consegui buscar o clima agora.")
+   +"<br><small>Sem problema: confira a previsão no seu app de tempo e ajuste roupa e hidratação. O resto da página continua funcionando.</small></div>";
+  return null;
+ }
+}
+$("#btnClimaChecklist").onclick=async()=>{
+ const p=await mostrarClima("checkClima",checkCfg.local,checkCfg.data);
+ if(!p)return;
+ const sens=p.sensacao!=null?p.sensacao:p.temperatura;
+ const faixa=calcHidratacao(parseFloat(checkCfg.distancia)||10,120,sens);
+ const box=$("#checkClima");
+ box.insertAdjacentHTML("beforeend",
+  '<p style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 14px">'
+  +"<span>💧 Nesse clima, a faixa de água é de <strong>"+faixa.aguaMlPorHora[0]+"–"+faixa.aguaMlPorHora[1]+" ml por hora</strong>.</span>"
+  +'<button class="btn ghost sm" type="button" id="btnClimaParaHidratacao">Calcular minha hidratação e géis</button></p>');
+ const b=$("#btnClimaParaHidratacao");
+ if(b)b.onclick=()=>{
+  $("#hidDist").value=checkCfg.distancia||10;
+  $("#hidTemp").value=Math.round(sens);
+  $("#hidCidade").value=checkCfg.local||"";
+  $("#hidData").value=checkCfg.data||"";
+  renderizarHidratacao();mostrarTela("hidratacao");
+ };
+};
+function renderizarHidratacao(){
+ const dist=parseFloat($("#hidDist").value);
+ const tempo=(parseInt($("#hidH").value)||0)*60+(parseInt($("#hidM").value)||0);
+ const temp=parseFloat($("#hidTemp").value);
+ document.querySelectorAll("#hidDistancias button").forEach(b=>
+  b.classList.toggle("on",Math.abs(parseFloat(b.dataset.v)-dist)<0.01));
+ const r=calcHidratacao(dist,tempo,temp);
+ const box=$("#hidResultado");
+ if(!r){box.innerHTML='<div class="aviso">Preencha distância, tempo previsto e temperatura para ver a sugestão.</div>';return}
+ const gelTxt=r.gelQuantidade===0
+  ?"Sem gel: nesta duração, água (e comida normal antes) basta para a maioria."
+  :"<strong>"+r.gelQuantidade+" gel(is)</strong> — tome aos "+r.gelMinutos.join(", ")+" min de prova, sempre com água, como você treinou.";
+ box.innerHTML='<div class="resultado"><div class="rotulo">Água durante a prova</div>'
+  +'<div class="valor">'+fmtMl(r.aguaTotalMl[0])+" – "+fmtMl(r.aguaTotalMl[1])+"</div>"
+  +'<div class="sub">'+r.aguaMlPorHora[0]+"–"+r.aguaMlPorHora[1]+" ml por hora · "
+  +String(r.distKm).replace(".",",")+" km em "+Math.floor(r.tempoMin/60)+"h"+String(Math.round(r.tempoMin%60)).padStart(2,"0")
+  +" a "+Math.round(r.tempC)+"°C</div></div>"
+  +'<div class="clima-box">🍬 <strong>Gel:</strong> '+gelTxt
+  +r.alertas.map(a=>"<br>"+esc(a)).join("")+"</div>";
+}
+for(const id of ["hidDist","hidH","hidM","hidTemp"])
+ document.getElementById(id).addEventListener("input",renderizarHidratacao);
+$("#hidDistancias").addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;$("#hidDist").value=b.dataset.v;renderizarHidratacao();
+});
+$("#btnClimaHidratacao").onclick=async()=>{
+ const p=await mostrarClima("hidClima",$("#hidCidade").value,$("#hidData").value);
+ if(p){$("#hidTemp").value=Math.round(p.sensacao!=null?p.sensacao:p.temperatura);renderizarHidratacao()}
+};
+renderizarHidratacao();
+
 
 // ===== Minha Evolução (registro pessoal no navegador, sem backend) =====
 // EVOLUCAO-INICIO
@@ -1491,7 +1726,9 @@ async function carregarTreinoes(){
    +"<br>👥 "+t.confirmados+" confirmado(s)"+(t.espera?" · "+t.espera+" na espera":"")+" · "+esc(vagas)
    +(t.descricao?"<br>"+esc(t.descricao):"")
    +(t.nomesConfirmados.length?"<br><strong>Quem vai:</strong> "+t.nomesConfirmados.map(esc).join(", "):"")
-   +'</div><p style="margin:12px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'+acao+"</p></div>";
+   +'</div><p style="margin:12px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'+acao
+   +(cancelado?"":' <button class="btn ghost sm" type="button" data-clima-treinao="'+esc(t.id)+'">🌦️ Clima do treinão</button>')
+   +'</p><div id="climaTreinao-'+esc(t.id)+'"></div></div>';
  }).join("")+'<p class="erro" id="treinoesErro"></p>';
  const agir=async(acao,id)=>{
   try{await api("/api/atleta/treinoes",{method:"POST",body:JSON.stringify({acao,treinoId:id})});
@@ -1504,6 +1741,9 @@ async function carregarTreinoes(){
    detalhes:[fmtDataHoraTreinao(t.dataHora)+" · "+t.local,
     t.distancias?"Distância(s): "+t.distancias:"Treino com a equipe Nature's Prime Run"],
    data:String(t.dataHora||"").slice(0,10),arquivo:"certificado-treinao"});});
+ box.querySelectorAll("[data-clima-treinao]").forEach(b=>b.onclick=()=>{
+  const t=j.treinoes.find(x=>x.id===b.dataset.climaTreinao);if(!t)return;
+  mostrarClima("climaTreinao-"+t.id,t.local,t.dataHora);});
  box.querySelectorAll("[data-treinao-confirmar]").forEach(b=>b.onclick=()=>agir("confirmar",b.dataset.treinaoConfirmar));
  box.querySelectorAll("[data-treinao-cancelar]").forEach(b=>{b.onclick=()=>{
   if(confirm("Cancelar sua presença neste treinão?"))agir("cancelar",b.dataset.treinaoCancelar)}});
@@ -1741,7 +1981,7 @@ function mostrarTela(tela){
  if(tela==="mural")carregarMural().catch(e=>{$("#muralConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="percursos")carregarPercursos().catch(e=>{$("#percursosConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
  if(tela==="treinoes")carregarTreinoes().catch(e=>{$("#treinoesConteudo").innerHTML='<p class="erro">'+esc(e.message)+"</p>"});
- if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural")
+ if(tela!=="inicio"&&tela!=="perfil"&&tela!=="senha"&&tela!=="pace"&&tela!=="treino"&&tela!=="checklist"&&tela!=="hidratacao"&&tela!=="evolucao"&&tela!=="treinos"&&tela!=="desafio"&&tela!=="treinoes"&&tela!=="percursos"&&tela!=="mural")
   carregarLista(tela).catch(e=>{const b=$("#tela-"+tela);if(b)b.insertAdjacentHTML("beforeend",'<p class="erro">'+esc(e.message)+"</p>")});
 }
 $("#menu").addEventListener("click",async e=>{
