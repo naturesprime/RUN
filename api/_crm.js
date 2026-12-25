@@ -1,4 +1,5 @@
-// CRM Fase 1 — Fundação + Central de Agentes (ADM).
+// CRM Fases 1-3 — Fundação, Agentes, Funil/Segmentos/Metas e
+// Campanhas/Funil de Atletas/Previsão/Rotinas/Relatório Semanal (ADM).
 // Agentes internos por REGRAS sobre dados reais já existentes: nenhum LLM,
 // nenhum custo de API, nenhuma métrica inventada. Arquitetura pronta para
 // plugar LLM depois: se um dia NPR_LLM_API_KEY existir na Vercel, a camada
@@ -27,7 +28,12 @@ async function docCrm() {
     automacoes: d && d.automacoes && typeof d.automacoes === 'object'
       ? { decisoes: d.automacoes.decisoes || {}, historico: Array.isArray(d.automacoes.historico) ? d.automacoes.historico : [] }
       : { decisoes: {}, historico: [] },
-    metas: d && d.metas && typeof d.metas === 'object' ? d.metas : {} };
+    metas: d && d.metas && typeof d.metas === 'object' ? d.metas : {},
+    campanhas: d && Array.isArray(d.campanhas) ? d.campanhas : [],
+    rotinas: d && d.rotinas && typeof d.rotinas === 'object'
+      ? { itens: d.rotinas.itens || {}, historico: Array.isArray(d.rotinas.historico) ? d.rotinas.historico : [] }
+      : { itens: {}, historico: [] },
+    funilAtletas: d && d.funilAtletas && typeof d.funilAtletas === 'object' ? d.funilAtletas : {} };
 }
 async function salvarDocCrm(doc) { await A.kv.putJson(CHAVE, doc); }
 
@@ -562,6 +568,268 @@ function fase2(d, analise, hoje) {
     metas: montarMetas(d, analise.pessoas, hoje) };
 }
 
+// ---------- Fase 3: campanhas, funil de atletas, previsão, rotinas, relatório ----------
+const SEGMENTOS_IDS = ['ativos', 'sumidos', 'prova-proxima', 'sem-conta', 'aniversariantes', 'compradores', 'desafio-treinao', 'grupo-geral'];
+const STATUS_CAMPANHA = ['rascunho', 'pronta', 'enviada'];
+const arred = v => Math.round((+v || 0) * 100) / 100;
+const somarDias = (data, dias) => {
+  const d = new Date(data + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+};
+function semanaIso(hoje) {
+  const d = new Date(hoje + 'T12:00:00Z');
+  const dia = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dia + 3);
+  const ano = d.getUTCFullYear();
+  const primeira = new Date(Date.UTC(ano, 0, 4, 12));
+  const semana = 1 + Math.round(((d - primeira) / 86400000 - 3 + ((primeira.getUTCDay() + 6) % 7)) / 7);
+  return ano + '-W' + String(semana).padStart(2, '0');
+}
+
+function montarCampanhas(d, segmentos) {
+  const totalPorSegmento = {};
+  for (const s of (segmentos || [])) totalPorSegmento[s.id] = s.total;
+  const lista = (d.crm.campanhas || []).slice()
+    .sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)))
+    .map(c => ({ ...c, totalSegmentoAgora: totalPorSegmento[c.segmentoId] != null ? totalPorSegmento[c.segmentoId] : null }));
+  return { lista,
+    resumo: { total: lista.length,
+      rascunhos: lista.filter(c => c.status === 'rascunho').length,
+      prontas: lista.filter(c => c.status === 'pronta').length,
+      enviadas: lista.filter(c => c.status === 'enviada').length,
+      respostas: lista.reduce((s, c) => s + (+c.respostas || 0), 0),
+      inscricoesGeradas: lista.reduce((s, c) => s + (+c.inscricoesGeradas || 0), 0) },
+    aviso: 'Campanha aqui é registro e texto pronto: o sistema NÃO envia nada. Você envia no grupo/status/WhatsApp e depois marca como enviada e anota o resultado.' };
+}
+
+function participacaoPessoa(d, p) {
+  const ativas = p.inscricoes.filter(i => i.status !== 'Cancelada');
+  const confirmadas = ativas.filter(i => i.pagamento === 'Confirmado').length;
+  const presencasProva = ativas.filter(i => i.presencaEm).length;
+  let presencasTreinao = 0;
+  if (p.contaId) for (const t of d.treinoes)
+    presencasTreinao += (t.confirmacoes || []).filter(c => c.atletaId === p.contaId && c.presencaEm).length;
+  const doc = p.contaId ? (d.treinosPorAtleta[p.contaId] || {}) : {};
+  const treinos = Array.isArray(doc.registros) ? doc.registros.length : 0;
+  const desafio = !!(d.desafio && doc.desafio && doc.desafio.desafioId === d.desafio.id && doc.desafio.participa);
+  const idsInsc = new Set(p.inscricoes.map(i => i.id));
+  const resultados = d.resultados.filter(r =>
+    (p.contaId && r.atletaId === p.contaId) || idsInsc.has(r.inscricaoId)).length;
+  const pontos = confirmadas * 2 + (presencasProva + presencasTreinao) * 2 + resultados * 2 +
+    (desafio ? 3 : 0) + (treinos >= 8 ? 2 : treinos >= 4 ? 1 : 0);
+  return { ativas: ativas.length, confirmadas, presencas: presencasProva + presencasTreinao,
+    treinos, desafio, resultados, pontos };
+}
+
+function montarFunilAtletas(d, pessoas) {
+  const minimo = Math.max(4, Math.min(50,
+    +(d.crm.funilAtletas && d.crm.funilAtletas.embaixadorMinPontos) || 10));
+  const defs = [
+    { id: 'lead', titulo: '🌱 Lead / sem conta', acao: 'Convidar a criar conta na Área do Atleta e mandar a próxima prova com cupom da equipe.' },
+    { id: 'cadastrado', titulo: '📱 Cadastrado', acao: 'Chamar para a primeira inscrição e para o treinão gratuito.' },
+    { id: 'inscrito', titulo: '🏁 Inscrito', acao: 'Garantir pagamento/kit e convidar para desafio e treinão para virar recorrente.' },
+    { id: 'recorrente', titulo: '🔁 Recorrente', acao: 'Reconhecer publicamente, oferecer camisa da loja e próxima prova com antecedência.' },
+    { id: 'embaixador', titulo: '⭐ Embaixador', acao: 'Pedir depoimento/indicação, destacar no story e convidar a puxar novos atletas.' }
+  ];
+  const classificadas = pessoas.map(p => {
+    const part = participacaoPessoa(d, p);
+    let etapa = 'lead';
+    if (p.temConta) etapa = 'cadastrado';
+    if (part.ativas >= 1) etapa = 'inscrito';
+    if (part.ativas >= 2 || part.presencas >= 2) etapa = 'recorrente';
+    if (part.pontos >= minimo && part.confirmadas >= 2) etapa = 'embaixador';
+    return { chave: p.chave, nome: p.nome, cidade: p.cidade || '', temConta: p.temConta,
+      etapa, ...part };
+  });
+  const ordem = defs.map(x => x.id);
+  const total = classificadas.length;
+  const etapas = defs.map((def, idx) => {
+    const lista = classificadas.filter(p => p.etapa === def.id)
+      .sort((a, b) => b.pontos - a.pontos || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const alcancaram = classificadas.filter(p => ordem.indexOf(p.etapa) >= idx).length;
+    const alcancaramProxima = idx < defs.length - 1
+      ? classificadas.filter(p => ordem.indexOf(p.etapa) >= idx + 1).length : null;
+    return { ...def, total: lista.length,
+      percentualBase: total ? Math.round(lista.length / total * 100) : 0,
+      alcancaram,
+      conversaoProxima: alcancaramProxima != null && alcancaram
+        ? Math.round(alcancaramProxima / alcancaram * 100) : null,
+      atletas: lista.slice(0, 50) };
+  });
+  return { etapas, total, embaixadorMinPontos: minimo,
+    criterio: 'Embaixador: ' + minimo + '+ pontos de participação E 2+ inscrições confirmadas. Pontos: inscrição confirmada 2, presença (prova/treinão) 2, resultado oficial 2, desafio atual 3, 4+ treinos registrados 1 (8+ treinos: 2). Recorrente: 2+ inscrições ou 2+ presenças. Cada atleta conta só na etapa mais alta.' };
+}
+
+function receitaConfirmadaEntre(d, inicio, fim) {
+  const dentro = v => { const x = dataDe(v); return x && x >= inicio && x <= fim; };
+  let inscricoes = 0, loja = 0, patrocinio = 0;
+  for (const i of (d.db.inscricoes || []))
+    if (i.status !== 'Cancelada' && i.pagamento === 'Confirmado' &&
+      dentro(i.pagamentoConfirmadoEm || i.confirmadoEm || i.criadoEm)) inscricoes += +i.valor || 0;
+  for (const p of (d.loja.pedidos || []))
+    if (['pago', 'entregue'].includes(p.status) && dentro(p.pagoEm || p.criadoEm)) loja += +p.total || 0;
+  const vinculadas = new Set();
+  for (const p of d.patrocinadores) {
+    if (p.propostaId) vinculadas.add(p.propostaId);
+    for (const pg of PAT.pagamentosDoPatrocinador(p, d.db))
+      if (pg.status === 'pago' && dentro(pg.pagoEm || (pg.referencia ? pg.referencia + '-01' : '')))
+        patrocinio += +pg.valor || 0;
+  }
+  for (const r of (d.db.pagamentos || []))
+    if (r.tipo === 'patrocinio' && r.status === 'Confirmado' && !vinculadas.has(r.propostaId) &&
+      dentro(r.confirmadoEm || r.criadoEm)) patrocinio += +r.valor || 0;
+  return { inscricoes: arred(inscricoes), loja: arred(loja), patrocinio: arred(patrocinio),
+    total: arred(inscricoes + loja + patrocinio) };
+}
+
+function montarPrevisao(d, funil, hoje) {
+  const mes = hoje.slice(0, 7);
+  const confirmado = receitaConfirmadaEntre(d, mes + '-01', hoje);
+  const vencendo = d.patrocinadores.filter(p => p.ativo)
+    .map(p => ({ empresa: p.empresa, pv: PAT.proximoVencimento(p) }))
+    .filter(x => x.pv && x.pv.referencia <= mes);
+  const valorVencendo = arred(vencendo.reduce((s, x) => s + (+x.pv.valor || 0), 0));
+  const pesos = { recebida: 0.10, contato: 0.25, negociacao: 0.50 };
+  const cardsAbertos = funil.colunas.filter(c => pesos[c.id] != null)
+    .flatMap(c => c.cards.map(card => ({ ...card, peso: pesos[c.id] })));
+  const propostasBruto = arred(cardsAbertos.reduce((s, c) => s + (+c.valorMensal || 0), 0));
+  const propostasPonderado = arred(cardsAbertos.reduce((s, c) => s + (+c.valorMensal || 0) * c.peso, 0));
+  const pendentes = (d.db.inscricoes || []).filter(i => i.status !== 'Cancelada' && i.pagamento !== 'Confirmado');
+  const inscPendBruto = arred(pendentes.reduce((s, i) => s + (+i.valor || 0), 0));
+  const pedidosAguardando = (d.loja.pedidos || []).filter(p => p.status === 'aguardando');
+  const lojaBruto = arred(pedidosAguardando.reduce((s, p) => s + (+p.total || 0), 0));
+  const componentes = [
+    { id: 'confirmado', titulo: '✅ Já confirmado no mês', bruto: confirmado.total, ponderado: confirmado.total,
+      detalhe: 'Inscrições ' + brlTxt(confirmado.inscricoes) + ' · patrocínio ' + brlTxt(confirmado.patrocinio) + ' · loja ' + brlTxt(confirmado.loja) },
+    { id: 'mensalidades', titulo: '🤝 Mensalidades vencendo/vencidas', bruto: valorVencendo, ponderado: arred(valorVencendo * 0.8),
+      detalhe: vencendo.length ? vencendo.map(x => x.empresa + ' (' + x.pv.situacao + ')').join(', ') : 'Nenhuma mensalidade em aberto neste mês.' },
+    { id: 'propostas', titulo: '📥 Propostas em aberto (ponderadas)', bruto: propostasBruto, ponderado: propostasPonderado,
+      detalhe: cardsAbertos.length + ' proposta(s) · pesos: recebida 10%, contato 25%, negociação 50% da mensalidade.' },
+    { id: 'inscricoes-pendentes', titulo: '🏁 Inscrições aguardando pagamento', bruto: inscPendBruto, ponderado: arred(inscPendBruto * 0.5),
+      detalhe: pendentes.length + ' inscrição(ões) · peso de 50% no cenário provável.' },
+    { id: 'loja-aguardando', titulo: '🛍️ Pedidos da loja aguardando', bruto: lojaBruto, ponderado: arred(lojaBruto * 0.7),
+      detalhe: pedidosAguardando.length + ' pedido(s) · peso de 70% no cenário provável.' }
+  ];
+  return { mes, confirmado, componentes,
+    cenarioConfirmado: confirmado.total,
+    cenarioProvavel: arred(componentes.reduce((s, c) => s + c.ponderado, 0)),
+    cenarioOtimista: arred(componentes.reduce((s, c) => s + c.bruto, 0)),
+    premissas: [
+      'Confirmado = dinheiro já confirmado neste mês (inscrições, patrocínio e loja), sem duplicar proposta vinculada.',
+      'Provável pondera o que está em aberto: mensalidade 80%, proposta 10–50% conforme a etapa do funil, inscrição pendente 50%, pedido aguardando 70%.',
+      'Otimista soma tudo em aberto pelo valor cheio — teto, não promessa. Proposta fechada pode só começar a pagar no mês seguinte.',
+      'Nenhum número aqui é garantia: é projeção para decidir cobrança e divulgação, não para gastar antes de receber.'
+    ] };
+}
+
+function montarRotinas(d, analise, hoje) {
+  const semana = semanaIso(hoje);
+  const mes = hoje.slice(0, 7);
+  const pessoas = analise.pessoas;
+  const sumidos = pessoas.filter(p => {
+    const u = ultimaAtividade(p);
+    return u && diasEntre(u, hoje) >= 60;
+  }).length;
+  const propostasParadas = d.propostas.filter(p => {
+    const f = (d.crm.funil || {})[p.id] || {};
+    if (['fechado', 'perdido'].includes(f.etapa)) return false;
+    const ref = dataDe(f.atualizadoEm || p.atualizadoEm || p.criadoEm);
+    return ref && diasEntre(ref, hoje) >= 3;
+  }).length;
+  const produtosAtivos = (d.loja.produtos || []).filter(p => p.ativo !== false).length;
+  const metasDefinidas = d.crm.metas && d.crm.metas.mes === mes &&
+    ['receitaPatrocinio', 'inscricoes', 'novosAtletas', 'vendasLoja', 'presencasTreinao']
+      .some(k => d.crm.metas[k] != null);
+  const geradas = [];
+  const add = (chave, periodo, frequencia, titulo, detalhe, tela) =>
+    geradas.push({ id: chave + ':' + periodo, chave, periodo, frequencia, titulo, detalhe, tela });
+  if (propostasParadas) add('cobrar-proposta', semana, 'semanal',
+    '🤝 Cobrar ' + propostasParadas + ' proposta(s) parada(s)',
+    'Abra o funil/automações, aprove o texto e envie você mesmo.', 'funil');
+  if (sumidos) add('chamar-sumidos', semana, 'semanal',
+    '🧲 Chamar atletas sumidos (' + sumidos + ' há 60+ dias)',
+    'Use o segmento Sumidos com texto pronto ou crie uma campanha de reativação.', 'segmentos');
+  if (d.desafio && d.desafio.ativo !== false) add('postar-desafio', semana, 'semanal',
+    '🏆 Postar o andamento do desafio: ' + d.desafio.nome,
+    'Ranking parcial no story/status puxa quem está atrás da meta.', 'desafio');
+  else add('criar-desafio', mes, 'mensal', '🏆 Criar o desafio do mês',
+    'Sem desafio ativo, atleta perde a meta coletiva.', 'desafio');
+  if (produtosAtivos) add('conferir-estoque', semana, 'semanal',
+    '🛍️ Conferir estoque da loja', 'Produto ativo sem estoque é venda perdida.', 'loja');
+  add('revisar-automacoes', semana, 'semanal', '⚡ Revisar automações dos agentes',
+    'Aprove ou descarte as ações sugeridas da semana.', 'automacoes');
+  add('relatorio-semanal', semana, 'semanal', '📊 Ler o relatório semanal',
+    'Compare com a semana anterior e escolha 1 foco para a próxima.', 'relatorio');
+  if (!metasDefinidas) add('definir-metas', mes, 'mensal', '🎯 Definir as metas do mês',
+    'Sem meta, o termômetro do dashboard fica vazio.', 'metas');
+  add('campanha-segmento', mes, 'mensal', '📣 Fazer 1 campanha por segmento',
+    'Escolha um segmento, envie você mesmo e registre o resultado na campanha.', 'campanhas');
+  const estado = (d.crm.rotinas && d.crm.rotinas.itens) || {};
+  const abertas = [], adiadas = [], concluidas = [];
+  for (const r of geradas) {
+    const e = estado[r.id] || {};
+    const item = { ...r, status: e.status || 'aberta', em: e.em || null, adiadoAte: e.adiadoAte || null };
+    if (e.status === 'concluida') concluidas.push(item);
+    else if (e.status === 'adiada' && e.adiadoAte && e.adiadoAte > hoje) adiadas.push(item);
+    else abertas.push(item);
+  }
+  return { semana, mes, abertas, adiadas, concluidas,
+    historico: ((d.crm.rotinas && d.crm.rotinas.historico) || []).slice(-30).reverse(),
+    aviso: 'Rotina concluída não reaparece no mesmo período (semana/mês). Adiar empurra 3 dias. Nada é executado ou enviado pelo sistema.' };
+}
+
+function montarRelatorioSemanal(d, pessoas, analise, hoje) {
+  const iniAtual = somarDias(hoje, -6), fimAnterior = somarDias(hoje, -7), iniAnterior = somarDias(hoje, -13);
+  const dentro = (v, ini, fim) => { const x = dataDe(v); return x && x >= ini && x <= fim; };
+  const metricas = (ini, fim) => {
+    const receita = receitaConfirmadaEntre(d, ini, fim);
+    return {
+      novosAtletas: pessoas.filter(p => dentro(p.criadoEm, ini, fim)).length,
+      inscricoes: (d.db.inscricoes || []).filter(i => i.status !== 'Cancelada' && dentro(i.criadoEm, ini, fim)).length,
+      receitaConfirmada: receita.total,
+      presencas: (d.db.inscricoes || []).filter(i => dentro(i.presencaEm, ini, fim)).length +
+        d.treinoes.reduce((s, t) => s + (t.confirmacoes || []).filter(c => dentro(c.presencaEm, ini, fim)).length, 0),
+      pedidosLoja: (d.loja.pedidos || []).filter(p => p.status !== 'cancelado' && dentro(p.criadoEm, ini, fim)).length,
+      propostas: d.propostas.filter(p => dentro(p.criadoEm, ini, fim)).length
+    };
+  };
+  const atual = metricas(iniAtual, hoje);
+  const anterior = metricas(iniAnterior, fimAnterior);
+  const defs = [
+    ['novosAtletas', '♟ Novos atletas', ''],
+    ['inscricoes', '✎ Inscrições', ''],
+    ['receitaConfirmada', '💰 Receita confirmada', 'R$'],
+    ['presencas', '👥 Presenças (prova + treinão)', ''],
+    ['pedidosLoja', '🛍️ Pedidos da loja', ''],
+    ['propostas', '🤝 Propostas de patrocínio', '']
+  ];
+  const itens = defs.map(([id, titulo, unidade]) => ({
+    id, titulo, unidade, atual: atual[id], anterior: anterior[id],
+    variacao: anterior[id] ? Math.round((atual[id] - anterior[id]) / anterior[id] * 100)
+      : (atual[id] ? 100 : 0)
+  }));
+  const fmt = (v, unidade) => unidade === 'R$' ? brlTxt(v) : String(v);
+  const alertas = analise.fila.slice(0, 5);
+  const textoPronto = '📊 Nature\'s Prime Run — resumo da semana (' +
+    iniAtual.split('-').reverse().join('/') + ' a ' + hoje.split('-').reverse().join('/') + ')\n' +
+    itens.map(i => '• ' + i.titulo.replace(/^\S+\s/, '') + ': ' + fmt(i.atual, i.unidade) +
+      ' (semana anterior: ' + fmt(i.anterior, i.unidade) + ')').join('\n') +
+    (alertas.length ? '\n⚠️ Foco da próxima semana: ' + alertas[0].titulo : '\n✅ Sem alerta crítico na fila de atenção.') +
+    '\n💚 @naturesprime_run';
+  return { periodoAtual: { inicio: iniAtual, fim: hoje },
+    periodoAnterior: { inicio: iniAnterior, fim: fimAnterior },
+    itens, alertas, textoPronto };
+}
+
+function fase3(d, analise, f2, hoje) {
+  return { campanhas: montarCampanhas(d, f2.segmentos),
+    funilAtletas: montarFunilAtletas(d, analise.pessoas),
+    previsao: montarPrevisao(d, f2.funil, hoje),
+    rotinas: montarRotinas(d, analise, hoje),
+    relatorio: montarRelatorioSemanal(d, analise.pessoas, analise, hoje) };
+}
+
 // ---------- Handler ADM ----------
 const crm_adm = async (req, res) => {
   try {
@@ -581,8 +849,10 @@ const crm_adm = async (req, res) => {
         const pessoa = analise.pessoas.find(p => p.chave === chave);
         if (pessoa) fichaAtleta = ficha(d, pessoa, hoje);
       }
+      const f2 = fase2(d, analise, hoje);
       return res.json({ ok: true, hoje, kpis: analise.kpis, fila: analise.fila,
-        agentes: analise.agentes, fase2: fase2(d, analise, hoje), atletas: lista.slice(0, 200), totalAtletas: lista.length,
+        agentes: analise.agentes, fase2: f2, fase3: fase3(d, analise, f2, hoje),
+        atletas: lista.slice(0, 200), totalAtletas: lista.length,
         ficha: fichaAtleta,
         tarefas: d.crm.tarefas.filter(t => !t.concluida)
           .sort((a, b) => String(a.data || '9999').localeCompare(String(b.data || '9999'))).slice(0, 50),
@@ -670,8 +940,75 @@ const crm_adm = async (req, res) => {
       await salvarDocCrm(doc);
       return res.json({ ok: true, metas: doc.metas });
     }
+    if (acao === 'campanha-criar') {
+      const segmentoId = texto(corpo.segmentoId, 40);
+      const objetivo = texto(corpo.objetivo, 300);
+      const textoCampanha = texto(corpo.texto, 2000);
+      const status = STATUS_CAMPANHA.includes(corpo.status) ? corpo.status : 'rascunho';
+      if (!SEGMENTOS_IDS.includes(segmentoId) || !objetivo || !textoCampanha)
+        return res.status(400).json({ erro: 'Informe segmento, objetivo e texto da campanha.' });
+      const campanha = { id: 'camp-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex'),
+        segmentoId, segmentoTitulo: texto(corpo.segmentoTitulo, 120) || segmentoId,
+        objetivo, texto: textoCampanha, status,
+        dataEnvio: status === 'enviada' ? hoje : '',
+        respostas: 0, inscricoesGeradas: 0, resultadoNota: '',
+        criadoEm: new Date().toISOString(), atualizadoEm: new Date().toISOString() };
+      doc.campanhas.push(campanha);
+      if (doc.campanhas.length > 500) doc.campanhas = doc.campanhas.slice(-500);
+      await salvarDocCrm(doc);
+      return res.json({ ok: true, campanha,
+        aviso: 'Campanha registrada. Nada foi enviado pelo sistema.' });
+    }
+    if (acao === 'campanha-atualizar' || acao === 'campanha-remover') {
+      const id = texto(corpo.id, 80);
+      const idx = doc.campanhas.findIndex(c => c.id === id);
+      if (idx < 0) return res.status(404).json({ erro: 'Campanha não encontrada.' });
+      if (acao === 'campanha-remover') {
+        doc.campanhas.splice(idx, 1);
+        await salvarDocCrm(doc);
+        return res.json({ ok: true });
+      }
+      const c = doc.campanhas[idx];
+      if (STATUS_CAMPANHA.includes(corpo.status)) c.status = corpo.status;
+      if (corpo.objetivo != null) c.objetivo = texto(corpo.objetivo, 300) || c.objetivo;
+      if (corpo.texto != null) c.texto = texto(corpo.texto, 2000) || c.texto;
+      c.dataEnvio = /^\d{4}-\d{2}-\d{2}$/.test(corpo.dataEnvio || '') ? corpo.dataEnvio
+        : (c.status === 'enviada' && !c.dataEnvio ? hoje : (c.dataEnvio || ''));
+      const num = (v, atual) => v == null || v === '' ? atual : Math.max(0, Math.min(100000, Math.round(+v || 0)));
+      c.respostas = num(corpo.respostas, c.respostas || 0);
+      c.inscricoesGeradas = num(corpo.inscricoesGeradas, c.inscricoesGeradas || 0);
+      if (corpo.resultadoNota != null) c.resultadoNota = texto(corpo.resultadoNota, 1000);
+      c.atualizadoEm = new Date().toISOString();
+      await salvarDocCrm(doc);
+      return res.json({ ok: true, campanha: c,
+        aviso: c.status === 'enviada'
+          ? 'Marcada como enviada por você. O sistema não enviou nada.' : 'Campanha atualizada.' });
+    }
+    if (acao === 'rotina-decidir') {
+      const id = texto(corpo.id, 120);
+      const decisao = texto(corpo.decisao, 20);
+      if (!/^[a-z-]+:\d{4}-(W\d{2}|\d{2})$/.test(id) ||
+        !['concluida', 'adiada', 'reaberta'].includes(decisao))
+        return res.status(400).json({ erro: 'Rotina ou decisão inválida.' });
+      const titulo = texto(corpo.titulo, 200);
+      if (decisao === 'reaberta') delete doc.rotinas.itens[id];
+      else doc.rotinas.itens[id] = { status: decisao, em: new Date().toISOString(),
+        adiadoAte: decisao === 'adiada' ? somarDias(hoje, 3) : null };
+      doc.rotinas.historico.push({ id, titulo, decisao, em: new Date().toISOString() });
+      if (doc.rotinas.historico.length > 200)
+        doc.rotinas.historico = doc.rotinas.historico.slice(-200);
+      await salvarDocCrm(doc);
+      return res.json({ ok: true, decisao,
+        adiadoAte: decisao === 'adiada' ? somarDias(hoje, 3) : null });
+    }
+    if (acao === 'funil-atletas-config') {
+      const minimo = Math.max(4, Math.min(50, Math.round(+corpo.embaixadorMinPontos || 10)));
+      doc.funilAtletas = { embaixadorMinPontos: minimo, atualizadoEm: new Date().toISOString() };
+      await salvarDocCrm(doc);
+      return res.json({ ok: true, embaixadorMinPontos: minimo });
+    }
     return res.status(400).json({ erro: 'Ação inválida.' });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
-module.exports = { crm_adm, _teste: { montarPessoas, analisar, ficha, chavePessoa, docCrm, fase2, montarFunil, montarSegmentos, montarAutomacoes, montarMetas, waLink, ETAPAS_FUNIL } };
+module.exports = { crm_adm, _teste: { montarPessoas, analisar, ficha, chavePessoa, docCrm, fase2, montarFunil, montarSegmentos, montarAutomacoes, montarMetas, waLink, ETAPAS_FUNIL, fase3, montarCampanhas, montarFunilAtletas, montarPrevisao, montarRotinas, montarRelatorioSemanal, receitaConfirmadaEntre, semanaIso, somarDias } };

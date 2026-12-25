@@ -1003,7 +1003,13 @@ async function crmDashboard(){
    ${d.fase2?`<h2>🎯 Metas do mês</h2>${crmMetasHtml(d.fase2.metas,true)}
    <p style="margin-top:12px"><button class="btn ghost sm" onclick="ir('funil')">🤝 Funil comercial (${d.fase2.funil.totalCards})</button>
    <button class="btn ghost sm" onclick="ir('automacoes')">⚡ Automações para aprovar (${d.fase2.automacoes.fila.length})</button>
-   <button class="btn ghost sm" onclick="ir('segmentos')">🎯 Segmentos</button></p>`:""}
+   <button class="btn ghost sm" onclick="ir('segmentos')">🎯 Segmentos</button></p>
+   ${d.fase3?`<p style="margin-top:8px">
+   <button class="btn ghost sm" onclick="ir('relatorio')">📊 Relatório semanal</button>
+   <button class="btn ghost sm" onclick="ir('previsao')">📈 Previsão do mês: provável ${brl(d.fase3.previsao.cenarioProvavel)}</button>
+   <button class="btn ghost sm" onclick="ir('rotinas')">🗓️ Tarefas dos agentes (${d.fase3.rotinas.abertas.length})</button>
+   <button class="btn ghost sm" onclick="ir('campanhas')">📣 Campanhas (${d.fase3.campanhas.resumo.total})</button>
+   <button class="btn ghost sm" onclick="ir('funil-atletas')">🔁 Funil de atletas</button></p>`:""}`:""}
    <p style="margin-top:12px"><button class="btn ghost sm" onclick="ir('crm')">Abrir Atleta 360° / CRM</button>
    <button class="btn ghost sm" onclick="ir('agentes')">Ver todos os agentes</button></p>`;
  }catch(e){box.innerHTML='<div class="aviso">Não consegui carregar o CRM agora. Recarregue logado no endereço da Vercel.</div>'}
@@ -1023,7 +1029,10 @@ async function crmTarefaAcao(id,acao){
  if(tela==="crm")VIEWS.crm();else if(tela==="dashboard")ir("dashboard");
 }
 async function crmAbrirFicha(chave){
- try{await crmCarregar("?atleta="+encodeURIComponent(chave));VIEWS.crm(true)}
+ try{tela="crm";renderMenu("");
+  document.querySelectorAll("#menu button").forEach(b=>b.classList.toggle("on",b.dataset.t==="crm"));
+  const m=MENUS.find(x=>x[0]==="crm");if(m){$("#titulo").textContent=m[1];$("#subtitulo").textContent=m[2]}
+  await crmCarregar("?atleta="+encodeURIComponent(chave));VIEWS.crm(true)}
  catch(e){toast("Não consegui abrir a ficha agora")}
 }
 async function crmBuscar(valor){
@@ -1152,6 +1161,48 @@ function crmAutomacoesFilaHtml(auto){
   </div></div>`).join("");
 }
 
+// ---- CRM Fase 3: campanhas, funil de atletas, previsão, rotinas, relatório ----
+async function crm3Carregar(){
+ if(!ONLINE)throw new Error("offline");
+ await crmCarregar();
+ if(!CRM.fase3)throw new Error("sem fase3");
+ return CRM.fase3;
+}
+async function crmCampanhaAcao(id,acao,btn){
+ try{
+  if(acao==="campanha-remover"){
+   if(!confirm("Remover esta campanha do histórico?"))return;
+   await crmPost({acao,id});toast("Campanha removida");VIEWS.campanhas();return;
+  }
+  const card=btn.closest(".insight");
+  const campo=nome=>card?card.querySelector('[name="'+nome+'"]').value:"";
+  const d=await crmPost({acao:"campanha-atualizar",id,status:campo("status"),
+   dataEnvio:campo("dataEnvio"),respostas:campo("respostas"),
+   inscricoesGeradas:campo("inscricoesGeradas"),resultadoNota:campo("resultadoNota")});
+  toast(d.aviso||"Campanha atualizada ✅");VIEWS.campanhas();
+ }catch(e){toast(e.message||"Erro na campanha")}
+}
+async function crmRotinaDecidir(id,decisao,titulo){
+ try{
+  const d=await crmPost({acao:"rotina-decidir",id,decisao,titulo});
+  toast(decisao==="concluida"?"Rotina concluída ✅":decisao==="adiada"
+   ?"Adiada para "+fdata(d.adiadoAte):"Rotina reaberta");
+  VIEWS.rotinas();
+ }catch(e){toast(e.message||"Erro na rotina")}
+}
+function crmRotinasHtml(lista,acoes){
+ if(!lista.length)return '<p class="sub">Nenhuma rotina aqui.</p>';
+ return lista.map(r=>`<div class="fila-item">
+  <span class="prio ${r.frequencia==="semanal"?"media":"baixa"}">${esc(r.frequencia)}</span>
+  <div style="flex:1;min-width:0"><strong>${esc(r.titulo)}</strong>
+  <div class="sub" style="margin:2px 0 0">${esc(r.detalhe)} · período ${esc(r.periodo)}${r.adiadoAte?" · volta em "+esc(fdata(r.adiadoAte)):""}</div></div>
+  <button class="btn ghost sm" onclick="ir('${esc(r.tela)}')">Abrir</button>
+  ${acoes?`<button class="btn sm" onclick="crmRotinaDecidir('${esc(r.id)}','concluida',this.dataset.t)" data-t="${esc(r.titulo)}">Concluir</button>
+  <button class="btn ghost sm" onclick="crmRotinaDecidir('${esc(r.id)}','adiada',this.dataset.t)" data-t="${esc(r.titulo)}">Adiar 3 dias</button>`
+  :`<button class="btn ghost sm" onclick="crmRotinaDecidir('${esc(r.id)}','reaberta',this.dataset.t)" data-t="${esc(r.titulo)}">Reabrir</button>`}
+ </div>`).join("");
+}
+
 const MENUS=[
  ["dashboard","Visão geral","CRM: fila de atenção, indicadores e agentes","◈"],
  ["crm","Atleta 360° / CRM","Busca de atleta, ficha completa e follow-ups","🧭"],
@@ -1160,6 +1211,11 @@ const MENUS=[
  ["segmentos","Segmentos de Atletas","Grupos automáticos com texto pronto para cada público","🎯"],
  ["automacoes","Automações","Ações dos agentes para aprovar — nada é enviado sem você","⚡"],
  ["metas","Metas do Mês","Termômetro real: patrocínio, inscrições, loja e treinão","🎯"],
+ ["campanhas","Campanhas","Campanha por segmento com registro manual de envio e resultado","📣"],
+ ["funil-atletas","Funil de Atletas","Lead → cadastrado → inscrito → recorrente → embaixador","🔁"],
+ ["previsao","Previsão de Receita","Cenários confirmado, provável e otimista do mês, com premissas","📈"],
+ ["rotinas","Tarefas dos Agentes","Rotinas semanais e mensais geradas pelos agentes","🗓️"],
+ ["relatorio","Relatório Semanal","Últimos 7 dias vs semana anterior, com texto pronto","📊"],
  ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
  ["eventos","Eventos e corridas","Criar, editar, publicar, vagas e kits dos eventos","🏁"],
  ["inscricoes","Inscrições","Atletas inscritos por evento, pagamentos e exportações","✎"],
@@ -1183,13 +1239,13 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","crm","agentes","funil","segmentos","automacoes","metas","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","notificacoes","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","crm","agentes","funil","segmentos","automacoes","metas","campanhas","funil-atletas","previsao","rotinas","relatorio","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","notificacoes","comunicacao","relatorios","config"];
 const MENU_GRUPOS=[
- ["Visão Geral",["dashboard","metas","automacoes","agentes"]],
- ["Atletas / CRM",["crm","segmentos","atletas","equipes","mural","ranking"]],
+ ["Visão Geral",["dashboard","relatorio","previsao","rotinas","metas","automacoes","agentes"]],
+ ["Atletas / CRM",["crm","funil-atletas","segmentos","atletas","equipes","mural","ranking"]],
  ["Eventos e Provas",["eventos","inscricoes","checkin","resultados","desafio","treinoes","percursos"]],
  ["Financeiro",["financeiro","mercadopago","comprovantes","loja"]],
- ["Marketing e Patrocínios",["funil","patrocinadores","comunicacao","notificacoes"]],
+ ["Marketing e Patrocínios",["funil","campanhas","patrocinadores","comunicacao","notificacoes"]],
  ["Operação",["relatorios"]],
  ["Configurações",["config"]]];
 let tela="dashboard",editando=null;
@@ -1399,6 +1455,185 @@ async metas(){
    presencasTreinao:fd.get("presencasTreinao")});
    toast("Metas salvas 🎯");VIEWS.metas()}
   catch(err){toast(err.message||"Erro ao salvar metas")}};
+},
+async campanhas(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para usar campanhas.");return}
+ $("#view").innerHTML='<p class="sub">Carregando campanhas e segmentos…</p>';
+ let f3,f2;try{f3=await crm3Carregar();f2=CRM.fase2}catch(e){$("#view").innerHTML=vazio("Não consegui carregar as campanhas agora.");return}
+ const camp=f3.campanhas;
+ const opcoes=[...f2.segmentos.map(s=>({id:s.id,titulo:s.titulo,total:s.total,texto:s.textoPronto})),
+  {id:"grupo-geral",titulo:"👥 Grupo geral da equipe",total:CRM.kpis.atletas,texto:"Fala, equipe Nature's Prime Run! 🏃 Novidade chegando — confira na Área do Atleta e no grupo. Bora! 💚"}];
+ window._campSegmentos=opcoes;
+ const rotuloStatus={rascunho:"📝 Rascunho",pronta:"✅ Pronta para enviar",enviada:"📤 Enviada por você"};
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>Campanhas por segmento, com registro manual.</strong> ${esc(camp.aviso)}</div>
+  <div class="crm-grid" style="margin-bottom:16px">
+   <div class="card"><div class="n" style="font-size:21px">${camp.resumo.total}</div><div class="l">Campanhas registradas</div></div>
+   <div class="card"><div class="n" style="font-size:21px">${camp.resumo.prontas}</div><div class="l">Prontas para você enviar</div></div>
+   <div class="card"><div class="n" style="font-size:21px">${camp.resumo.enviadas}</div><div class="l">Enviadas por você</div></div>
+   <div class="card"><div class="n" style="font-size:21px">${camp.resumo.respostas} / ${camp.resumo.inscricoesGeradas}</div><div class="l">Respostas / inscrições anotadas</div></div>
+  </div>
+  <h2 style="margin-top:0">Nova campanha</h2>
+  <form id="formCampanha" class="card" style="display:grid;gap:10px;max-width:720px">
+   <label>Segmento<select name="segmentoId" id="campSegmento">
+    ${opcoes.map(s=>`<option value="${esc(s.id)}">${esc(s.titulo)} (${s.total})</option>`).join("")}</select></label>
+   <label>Objetivo<input name="objetivo" required placeholder="Ex.: reativar sumidos para a próxima prova"></label>
+   <label>Texto pronto<textarea name="texto" id="campTexto" rows="4" required>${esc(opcoes[0].texto)}</textarea></label>
+   <label>Status<select name="status">
+    <option value="rascunho">📝 Rascunho</option>
+    <option value="pronta">✅ Pronta para enviar</option>
+    <option value="enviada">📤 Já enviei manualmente</option></select></label>
+   <div class="acoes"><button class="btn">Registrar campanha</button>
+   <button type="button" class="btn ghost" id="campCopiarNovo">Copiar texto</button></div>
+  </form>
+  <h2>Histórico de campanhas</h2>
+  ${camp.lista.length?camp.lista.map(c=>`<div class="insight">
+   <strong>${esc(c.segmentoTitulo)}</strong> <span class="badge ${c.status==="enviada"?"ok":c.status==="pronta"?"warn":""}">${esc(rotuloStatus[c.status]||c.status)}</span>
+   <p><strong>Objetivo:</strong> ${esc(c.objetivo)}<br>
+   <small>Criada em ${esc(fdataHora(c.criadoEm))}${c.dataEnvio?" · enviada em "+esc(fdata(c.dataEnvio)):""}${c.totalSegmentoAgora!=null?" · segmento hoje: "+c.totalSegmentoAgora+" atleta(s)":""}</small></p>
+   <p style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap">${esc(c.texto)}</p>
+   <div style="display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+    <label>Status<select name="status">
+     ${["rascunho","pronta","enviada"].map(s=>`<option value="${s}" ${c.status===s?"selected":""}>${esc(rotuloStatus[s])}</option>`).join("")}</select></label>
+    <label>Data do envio<input name="dataEnvio" type="date" value="${esc(c.dataEnvio||"")}"></label>
+    <label>Respostas<input name="respostas" type="number" min="0" value="${esc(c.respostas||0)}"></label>
+    <label>Inscrições geradas<input name="inscricoesGeradas" type="number" min="0" value="${esc(c.inscricoesGeradas||0)}"></label>
+    <label>Resultado (nota)<input name="resultadoNota" value="${esc(c.resultadoNota||"")}" placeholder="Ex.: 12 responderam, 4 se inscreveram"></label>
+   </div>
+   <div class="acoes" style="margin-top:10px">
+    <button class="btn sm" onclick="crmCampanhaAcao('${esc(c.id)}','campanha-atualizar',this)">Salvar</button>
+    <button class="btn ghost sm" onclick="crmCopiar(this)" data-texto="${esc(c.texto)}">Copiar texto</button>
+    <button class="btn ghost sm" onclick="crmCampanhaAcao('${esc(c.id)}','campanha-remover',this)">Remover</button>
+   </div></div>`).join("")
+  :vazio("Nenhuma campanha registrada ainda. Crie a primeira acima — por exemplo, reativação dos sumidos.")}
+ `;
+ const sel=document.getElementById("campSegmento");
+ sel.onchange=()=>{const s=opcoes.find(x=>x.id===sel.value);
+  if(s)document.getElementById("campTexto").value=s.texto};
+ document.getElementById("campCopiarNovo").onclick=e=>{
+  e.currentTarget.dataset.texto=document.getElementById("campTexto").value;crmCopiar(e.currentTarget)};
+ document.getElementById("formCampanha").onsubmit=async e=>{
+  e.preventDefault();const fd=new FormData(e.target);
+  const seg=opcoes.find(x=>x.id===fd.get("segmentoId"));
+  try{const d=await crmPost({acao:"campanha-criar",segmentoId:fd.get("segmentoId"),
+   segmentoTitulo:seg?seg.titulo:"",objetivo:fd.get("objetivo"),
+   texto:fd.get("texto"),status:fd.get("status")});
+   toast(d.aviso||"Campanha registrada 📣");VIEWS.campanhas()}
+  catch(err){toast(err.message||"Erro ao registrar campanha")}};
+},
+async "funil-atletas"(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver o funil de atletas.");return}
+ $("#view").innerHTML='<p class="sub">Classificando atletas pelas etapas…</p>';
+ let f3;try{f3=await crm3Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar o funil de atletas agora.");return}
+ const f=f3.funilAtletas;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>Funil de atletas</strong> — ${f.total} pessoa(s) na base, cada uma só na etapa mais alta.
+  ${esc(f.criterio)}</div>
+  <div style="display:grid;grid-template-columns:repeat(5,minmax(230px,1fr));gap:12px;overflow-x:auto;padding-bottom:8px">
+  ${f.etapas.map(e=>`<div class="card" style="padding:14px;min-height:220px">
+   <strong>${esc(e.titulo)}</strong>
+   <p class="sub" style="margin:4px 0">${e.total} atleta(s) · ${e.percentualBase}% da base
+   ${e.conversaoProxima!=null?"<br>Conversão para a próxima etapa: <strong>"+e.conversaoProxima+"%</strong>":""}</p>
+   <p style="background:#F2F8E8;border-radius:10px;padding:9px;font-size:13px">➡️ ${esc(e.acao)}</p>
+   ${e.atletas.length?`<p class="sub" style="line-height:1.7">${e.atletas.slice(0,15).map(a=>
+     `<a href="#" onclick="crmAbrirFicha('${esc(a.chave)}');return false">${esc(a.nome)}</a> <small>(${a.pontos} pts)</small>`).join("<br>")}
+     ${e.total>15?"<br>… e mais "+(e.total-15):""}</p>`
+   :'<p class="sub">Ninguém nesta etapa agora.</p>'}
+  </div>`).join("")}
+  </div>
+  <h2>Critério de embaixador</h2>
+  <form id="formEmbaixador" class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;max-width:560px">
+   <label style="flex:1;min-width:220px">Pontos mínimos de participação
+    <input name="embaixadorMinPontos" type="number" min="4" max="50" value="${esc(f.embaixadorMinPontos)}"></label>
+   <button class="btn">Salvar critério</button>
+   <p class="sub" style="width:100%;margin:0">Além dos pontos, embaixador exige 2+ inscrições confirmadas. Subir o critério deixa a etapa mais exclusiva.</p>
+  </form>`;
+ document.getElementById("formEmbaixador").onsubmit=async e=>{
+  e.preventDefault();const fd=new FormData(e.target);
+  try{await crmPost({acao:"funil-atletas-config",embaixadorMinPontos:fd.get("embaixadorMinPontos")});
+   toast("Critério de embaixador salvo ⭐");VIEWS["funil-atletas"]()}
+  catch(err){toast(err.message||"Erro ao salvar critério")}};
+},
+async previsao(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver a previsão.");return}
+ $("#view").innerHTML='<p class="sub">Projetando o mês com os dados reais…</p>';
+ let f3;try{f3=await crm3Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar a previsão agora.");return}
+ const p=f3.previsao;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>Previsão de receita de ${esc(p.mes.split("-").reverse().join("/"))}</strong> — projeção honesta, não promessa.
+  Use para decidir cobrança e divulgação, não para gastar antes de receber.</div>
+  <div class="crm-grid" style="margin-bottom:16px">
+   <div class="card"><div class="l" style="margin:0 0 4px">✅ Cenário confirmado</div>
+    <div class="n" style="font-size:24px">${brl(p.cenarioConfirmado)}</div>
+    <div class="l">já confirmado no mês</div></div>
+   <div class="card" style="border-color:#CFE8AC"><div class="l" style="margin:0 0 4px">📈 Cenário provável</div>
+    <div class="n" style="font-size:24px">${brl(p.cenarioProvavel)}</div>
+    <div class="l">confirmado + aberto ponderado</div></div>
+   <div class="card"><div class="l" style="margin:0 0 4px">🚀 Cenário otimista (teto)</div>
+    <div class="n" style="font-size:24px">${brl(p.cenarioOtimista)}</div>
+    <div class="l">tudo em aberto pelo valor cheio</div></div>
+  </div>
+  <h2 style="margin-top:0">De onde vem cada número</h2>
+  <div class="card">${p.componentes.map(c=>`<div class="fila-item">
+   <div style="flex:1;min-width:0"><strong>${esc(c.titulo)}</strong>
+   <div class="sub" style="margin:2px 0 0">${esc(c.detalhe)}</div></div>
+   <div style="text-align:right"><strong>${brl(c.ponderado)}</strong>
+   ${c.bruto!==c.ponderado?'<div class="sub" style="margin:0">bruto '+brl(c.bruto)+'</div>':""}</div>
+  </div>`).join("")}</div>
+  <h2>Premissas</h2>
+  <div class="card"><ul style="margin:0;padding-left:20px;line-height:1.8">
+   ${p.premissas.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+   <p style="margin:12px 0 0" class="acoes">
+    <button class="btn ghost sm" onclick="ir('funil')">🤝 Funil comercial</button>
+    <button class="btn ghost sm" onclick="ir('automacoes')">⚡ Cobranças para aprovar</button>
+    <button class="btn ghost sm" onclick="ir('metas')">🎯 Metas do mês</button></p></div>`;
+},
+async rotinas(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver as tarefas dos agentes.");return}
+ $("#view").innerHTML='<p class="sub">Os agentes estão gerando as rotinas do período…</p>';
+ let f3;try{f3=await crm3Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar as rotinas agora.");return}
+ const r=f3.rotinas;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>Tarefas recorrentes dos agentes</strong> — semana ${esc(r.semana)}, mês ${esc(r.mes.split("-").reverse().join("/"))}.
+  ${esc(r.aviso)}</div>
+  <h2 style="margin-top:0">Abertas (${r.abertas.length})</h2>
+  <div class="card">${crmRotinasHtml(r.abertas,true)}</div>
+  ${r.adiadas.length?`<h2>Adiadas (${r.adiadas.length})</h2><div class="card">${crmRotinasHtml(r.adiadas,false)}</div>`:""}
+  ${r.concluidas.length?`<h2>Concluídas neste período (${r.concluidas.length})</h2><div class="card">${crmRotinasHtml(r.concluidas,false)}</div>`:""}
+  <h2>Histórico</h2>
+  ${r.historico.length?`<div class="card">${r.historico.map(h=>`<div class="fila-item">
+    <span class="prio ${h.decisao==="concluida"?"baixa":"media"}">${esc(h.decisao)}</span>
+    <div style="flex:1"><strong>${esc(h.titulo||h.id)}</strong>
+    <div class="sub" style="margin:2px 0 0">${esc(fdataHora(h.em))}</div></div></div>`).join("")}</div>`
+  :vazio("Nenhuma rotina concluída ou adiada ainda.")}`;
+},
+async relatorio(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver o relatório semanal.");return}
+ $("#view").innerHTML='<p class="sub">Comparando os últimos 7 dias com a semana anterior…</p>';
+ let f3;try{f3=await crm3Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar o relatório agora.");return}
+ const r=f3.relatorio;
+ const fmt=(v,u)=>u==="R$"?brl(v):esc(v);
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>Relatório semanal</strong> — ${esc(fdata(r.periodoAtual.inicio))} a ${esc(fdata(r.periodoAtual.fim))}
+  vs ${esc(fdata(r.periodoAnterior.inicio))} a ${esc(fdata(r.periodoAnterior.fim))}. Só dados reais, sem LLM e sem custo.</div>
+  <div class="crm-grid" style="margin-bottom:16px">
+  ${r.itens.map(i=>`<div class="card">
+   <div class="l" style="margin:0 0 4px">${esc(i.titulo)}</div>
+   <div class="n" style="font-size:23px">${fmt(i.atual,i.unidade)}</div>
+   <div class="l">semana anterior: ${fmt(i.anterior,i.unidade)} ·
+    <span class="badge ${i.variacao>0?"ok":i.variacao<0?"red":""}">${i.variacao>0?"+":""}${i.variacao}%</span></div>
+  </div>`).join("")}
+  </div>
+  <h2 style="margin-top:0">⚠️ Top alertas dos agentes</h2>
+  ${crmFilaHtml(r.alertas)}
+  <h2>Texto pronto para copiar</h2>
+  <div class="card">
+   <p style="white-space:pre-wrap;margin-top:0">${esc(r.textoPronto)}</p>
+   <div class="acoes">
+    <button class="btn sm" onclick="crmCopiar(this)" data-texto="${esc(r.textoPronto)}">Copiar relatório</button>
+    <button class="btn ghost sm" onclick="ir('rotinas')">🗓️ Tarefas da semana</button>
+    <button class="btn ghost sm" onclick="ir('previsao')">📈 Previsão do mês</button>
+   </div></div>`;
 },
 criar(){formEvento(editando?DB.eventos.find(e=>e.id===editando):null)},
 eventos(){
