@@ -22,7 +22,12 @@ const dataDe = v => String(v || '').slice(0, 10);
 
 async function docCrm() {
   const d = await A.kv.getJson(CHAVE);
-  return { tarefas: d && Array.isArray(d.tarefas) ? d.tarefas : [] };
+  return { tarefas: d && Array.isArray(d.tarefas) ? d.tarefas : [],
+    funil: d && d.funil && typeof d.funil === 'object' ? d.funil : {},
+    automacoes: d && d.automacoes && typeof d.automacoes === 'object'
+      ? { decisoes: d.automacoes.decisoes || {}, historico: Array.isArray(d.automacoes.historico) ? d.automacoes.historico : [] }
+      : { decisoes: {}, historico: [] },
+    metas: d && d.metas && typeof d.metas === 'object' ? d.metas : {} };
 }
 async function salvarDocCrm(doc) { await A.kv.putJson(CHAVE, doc); }
 
@@ -340,6 +345,223 @@ function ficha(d, pessoa, hoje) {
     inscricoes, resultados, treinos, desafio, pedidos, tarefas };
 }
 
+
+// ---------- Fase 2: funil, segmentos, automações, metas ----------
+const ETAPAS_FUNIL = [
+  { id: 'recebida', titulo: '📥 Proposta recebida' },
+  { id: 'contato', titulo: '📞 Contato feito' },
+  { id: 'negociacao', titulo: '🤝 Negociação' },
+  { id: 'fechado', titulo: '✅ Fechado' },
+  { id: 'perdido', titulo: '❌ Perdido' }
+];
+const brlTxt = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+const waLink = (telefone, textoMsg) => {
+  let dgt = digitos(telefone);
+  if (dgt.length === 10 || dgt.length === 11) dgt = '55' + dgt;
+  return dgt.length >= 12 ? 'https://wa.me/' + dgt + '?text=' + encodeURIComponent(textoMsg) : null;
+};
+
+function montarFunil(d, hoje) {
+  const salvo = d.crm.funil || {};
+  const cards = [];
+  const idsPropostasComPat = new Set(d.patrocinadores.map(p => p.propostaId).filter(Boolean));
+  for (const p of d.propostas) {
+    if (!p || !p.id) continue;
+    const f = salvo[p.id] || {};
+    const etapaPadrao = idsPropostasComPat.has(p.id) || p.status === 'paga' ? 'fechado'
+      : p.status === 'aceita-aguardando-pagamento' ? 'negociacao'
+      : p.status === 'contatada' ? 'contato' : 'recebida';
+    const atualizado = dataDe(f.atualizadoEm || p.atualizadoEm || p.criadoEm);
+    cards.push({ id: p.id, origem: 'proposta', empresa: p.empresa || p.nome || 'Empresa',
+      contato: p.nome || '', whatsapp: p.whatsapp || '', email: p.email || '',
+      statusOriginal: p.status || 'nova',
+      etapa: ETAPAS_FUNIL.some(e => e.id === f.etapa) ? f.etapa : etapaPadrao,
+      valorMensal: f.valorMensal != null ? +f.valorMensal : (+p.valorPrimeiraMensalidade || 400),
+      proximoPasso: f.proximoPasso || '', proximaData: f.proximaData || '',
+      criadoEm: p.criadoEm || null,
+      diasParado: atualizado ? Math.max(0, diasEntre(atualizado, hoje)) : null });
+  }
+  for (const p of d.patrocinadores) {
+    if (!p || !p.id || (p.propostaId && d.propostas.some(x => x.id === p.propostaId))) continue;
+    const id = 'pat:' + p.id;
+    const f = salvo[id] || {};
+    const atualizado = dataDe(f.atualizadoEm || p.atualizadoEm || p.criadoEm);
+    cards.push({ id, origem: 'patrocinador', empresa: p.empresa || p.nome || 'Patrocinador',
+      contato: p.nome || '', whatsapp: p.whatsapp || '', email: p.email || '',
+      statusOriginal: p.ativo === false ? 'inativo' : 'patrocinador ativo',
+      etapa: ETAPAS_FUNIL.some(e => e.id === f.etapa) ? f.etapa : (p.ativo === false ? 'perdido' : 'fechado'),
+      valorMensal: f.valorMensal != null ? +f.valorMensal : (+(p.contrato && p.contrato.valorMensal) || 400),
+      proximoPasso: f.proximoPasso || '', proximaData: f.proximaData || '',
+      criadoEm: p.criadoEm || null,
+      diasParado: atualizado ? Math.max(0, diasEntre(atualizado, hoje)) : null });
+  }
+  const colunas = ETAPAS_FUNIL.map(e => {
+    const itens = cards.filter(c => c.etapa === e.id)
+      .sort((a, b) => (b.diasParado || 0) - (a.diasParado || 0));
+    return { ...e, total: itens.length,
+      potencialMensal: Math.round(itens.reduce((s, c) => s + (+c.valorMensal || 0), 0) * 100) / 100,
+      cards: itens };
+  });
+  return { colunas, totalCards: cards.length,
+    potencialAberto: Math.round(cards.filter(c => !['fechado', 'perdido'].includes(c.etapa))
+      .reduce((s, c) => s + (+c.valorMensal || 0), 0) * 100) / 100,
+    receitaFechadaMensal: Math.round(cards.filter(c => c.etapa === 'fechado')
+      .reduce((s, c) => s + (+c.valorMensal || 0), 0) * 100) / 100 };
+}
+
+function montarSegmentos(d, pessoas, hoje) {
+  const eventosPorId = {};
+  for (const e of (d.db.eventos || [])) eventosPorId[e.id] = e;
+  const compradores = new Set((d.loja.pedidos || [])
+    .filter(p => ['pago', 'entregue'].includes(p.status)).map(p => p.atletaId).filter(Boolean));
+  const desafioTreinao = new Set();
+  if (d.desafio) for (const [atletaId, doc] of Object.entries(d.treinosPorAtleta))
+    if (doc && doc.desafio && doc.desafio.desafioId === d.desafio.id && doc.desafio.participa) desafioTreinao.add(atletaId);
+  for (const t of d.treinoes) for (const c of (t.confirmacoes || []))
+    if (c.atletaId && (c.status === 'confirmado' || c.presencaEm)) desafioTreinao.add(c.atletaId);
+  const defs = [
+    { id: 'ativos', titulo: '🟢 Ativos recentes', descricao: 'Inscrição/atividade nos últimos 60 dias',
+      teste: p => { const u = ultimaAtividade(p); return u && diasEntre(u, hoje) < 60; },
+      texto: 'Fala, equipe! 🏃 Quem tá ativo não para: confira as próximas provas e o treinão da Nature\'s Prime Run na Área do Atleta. Bora manter o ritmo! 💚' },
+    { id: 'sumidos', titulo: '🧲 Sumidos 60+ dias', descricao: 'Sem inscrição há 60 dias ou mais — reativação',
+      teste: p => { const u = ultimaAtividade(p); return u && diasEntre(u, hoje) >= 60; },
+      texto: 'Oi! Sentimos sua falta na Nature\'s Prime Run 🏃 Bora voltar? Tem prova e treinão chegando — te mando os detalhes e o cupom da equipe?' },
+    { id: 'prova-proxima', titulo: '🏁 Inscritos em prova próxima', descricao: 'Inscrição em evento futuro da equipe',
+      teste: p => p.inscricoes.some(i => i.status !== 'Cancelada' && eventosPorId[i.eventoId] &&
+        dataDe(eventosPorId[i.eventoId].data) >= hoje),
+      texto: '🏁 Reta final, equipe! Confira kit, horário e ponto de encontro da próxima prova. Concentração na tenda da Nature\'s Prime Run. Qualquer dúvida, chama aqui! 💚' },
+    { id: 'sem-conta', titulo: '📱 Sem conta na Área do Atleta', descricao: 'Já se inscreveu, mas não criou conta',
+      teste: p => !p.temConta,
+      texto: 'Oi! Crie sua conta gratuita na Área do Atleta da Nature\'s Prime Run com o mesmo e-mail da inscrição: lá você vê QR de check-in, treinos, desafio do mês e ranking. 🏃💚' },
+    { id: 'aniversariantes', titulo: '🎂 Aniversariantes do mês', descricao: 'Aniversário neste mês',
+      teste: p => dataDe(p.nascimento).slice(5, 7) === hoje.slice(5, 7) && !!dataDe(p.nascimento),
+      texto: '🎂 Mês de aniversário na equipe! Parabéns a todos os aniversariantes da Nature\'s Prime Run — saúde, força e muitos quilômetros de conquistas! 🏃💚' },
+    { id: 'compradores', titulo: '🛍️ Compradores da loja', descricao: 'Pedido pago/entregue na Loja da Equipe',
+      teste: p => p.contaId && compradores.has(p.contaId),
+      texto: 'Obrigado por vestir a Nature\'s Prime Run! 💚 Novidades da loja da equipe chegando — quem já comprou fica sabendo primeiro.' },
+    { id: 'desafio-treinao', titulo: '🏆 Desafio / treinão', descricao: 'Participa do desafio atual ou confirmou treinão',
+      teste: p => p.contaId && desafioTreinao.has(p.contaId),
+      texto: '🏆 Bora, time do desafio e do treinão! Registrem os treinos na Área do Atleta e confirmem presença no próximo encontro. Nature\'s Prime Run 💚' }
+  ];
+  return defs.map(def => {
+    const lista = pessoas.filter(def.teste)
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    return { id: def.id, titulo: def.titulo, descricao: def.descricao, total: lista.length,
+      textoPronto: def.texto,
+      atletas: lista.slice(0, 50).map(p => ({ chave: p.chave, nome: p.nome, cidade: p.cidade || '',
+        temConta: p.temConta, ultimaAtividade: ultimaAtividade(p) || null })) };
+  });
+}
+
+function montarAutomacoes(d, pessoas, hoje) {
+  const eventosPorId = {};
+  for (const e of (d.db.eventos || [])) eventosPorId[e.id] = e;
+  const sugestoes = [];
+  const ins = (d.db.inscricoes || []).filter(i => i.status !== 'Cancelada');
+  for (const i of ins.filter(x => x.pagamento !== 'Confirmado').slice(0, 50)) {
+    const ev = eventosPorId[i.eventoId] || {};
+    const textoMsg = 'Oi, ' + String(i.nome || '').split(' ')[0] + '! Sua inscrição' +
+      (ev.nome ? ' na ' + ev.nome : '') + ' pela Nature\'s Prime Run está aguardando pagamento (' +
+      brlTxt(i.valor) + '). Dá pra pagar no Pix de qualquer banco, sem conta no Mercado Pago. Qualquer dúvida, chama aqui! 🏃';
+    sugestoes.push({ id: 'pag-' + i.id, tipo: 'pagamento', icone: '💰',
+      titulo: 'Lembrete de pagamento: ' + i.nome,
+      detalhe: (ev.nome || 'Evento') + ' · ' + brlTxt(i.valor) + ' pendente',
+      textoPronto: textoMsg, telefone: i.telefone || '', tela: 'inscricoes' });
+  }
+  for (const i of ins.filter(x => x.pagamento === 'Confirmado' && !x.kitRetiradoEm)) {
+    const ev = eventosPorId[i.eventoId];
+    if (!ev || !dataDe(ev.data)) continue;
+    const dias = diasEntre(hoje, dataDe(ev.data));
+    if (dias < 0 || dias > 14) continue;
+    const textoMsg = 'Oi, ' + String(i.nome || '').split(' ')[0] + '! 🏁 ' + ev.nome + ' é dia ' +
+      dataDe(ev.data).split('-').reverse().join('/') + '. Não esqueça documento e seu QR da Área do Atleta para retirar o kit' +
+      (ev.kits ? ' (' + ev.kits + ')' : '') + '. Concentração na tenda da Nature\'s Prime Run! 💚';
+    sugestoes.push({ id: 'kit-' + i.id, tipo: 'kit', icone: '🎽',
+      titulo: 'Lembrete de kit: ' + i.nome,
+      detalhe: ev.nome + ' em ' + dias + ' dia(s)',
+      textoPronto: textoMsg, telefone: i.telefone || '', tela: 'checkin' });
+    if (sugestoes.filter(s => s.tipo === 'kit').length >= 50) break;
+  }
+  for (const p of d.propostas) {
+    const f = (d.crm.funil || {})[p.id] || {};
+    if (['fechado', 'perdido'].includes(f.etapa)) continue;
+    const ref = dataDe(f.atualizadoEm || p.atualizadoEm || p.criadoEm);
+    if (!ref || diasEntre(ref, hoje) < 3) continue;
+    const textoMsg = 'Olá, ' + String(p.nome || '').split(' ')[0] + '! Sou da Nature\'s Prime Run, equipe com 900+ atletas no grupo. ' +
+      'Quero te apresentar a proposta de patrocínio completa (logo na camisa oficial e divulgação). Podemos conversar hoje?';
+    sugestoes.push({ id: 'prop-' + p.id, tipo: 'proposta', icone: '🤝',
+      titulo: 'Proposta parada: ' + (p.empresa || p.nome),
+      detalhe: diasEntre(ref, hoje) + ' dia(s) sem avanço no funil',
+      textoPronto: textoMsg, telefone: p.whatsapp || '', tela: 'funil' });
+  }
+  for (const t of d.crm.tarefas.filter(x => !x.concluida && x.data && x.data < hoje).slice(0, 50)) {
+    const pessoa = pessoas.find(p => p.chave === t.atletaChave);
+    const textoMsg = 'Oi, ' + String(t.atletaNome || '').split(' ')[0] + '! Passando da Nature\'s Prime Run 🏃 ' + t.titulo;
+    sugestoes.push({ id: 'follow-' + t.id, tipo: 'followup', icone: '📌',
+      titulo: 'Follow-up vencido: ' + t.atletaNome,
+      detalhe: t.titulo + ' · venceu em ' + t.data.split('-').reverse().join('/'),
+      textoPronto: textoMsg, telefone: pessoa ? pessoa.telefone : '', tela: 'crm' });
+  }
+  const decisoes = (d.crm.automacoes && d.crm.automacoes.decisoes) || {};
+  const fila = sugestoes.filter(s => {
+    const dec = decisoes[s.id];
+    if (!dec) return true;
+    if (dec.status === 'aprovada') return false;
+    if (dec.status === 'descartada' && dec.em &&
+      (Date.now() - new Date(dec.em).getTime()) < 7 * 86400000) return false;
+    return true;
+  }).map(s => ({ ...s, wa: waLink(s.telefone, s.textoPronto) }));
+  return { fila,
+    historico: ((d.crm.automacoes && d.crm.automacoes.historico) || []).slice(-30).reverse(),
+    aviso: 'Nada é enviado automaticamente: aprovar só gera o texto/link pronto para VOCÊ enviar. WhatsApp automático (Cloud API) segue sem ativação.' };
+}
+
+function montarMetas(d, pessoas, hoje) {
+  const mes = hoje.slice(0, 7);
+  const metasSalvas = (d.crm.metas && d.crm.metas.mes === mes) ? d.crm.metas : {};
+  const noMes = v => String(v || '').slice(0, 7) === mes;
+  let receitaPat = 0;
+  const propostasVinculadas = new Set();
+  for (const p of d.patrocinadores) {
+    if (p.propostaId) propostasVinculadas.add(p.propostaId);
+    for (const pg of PAT.pagamentosDoPatrocinador(p, d.db))
+      if (pg.status === 'pago' && (noMes(pg.pagoEm) || pg.referencia === mes)) receitaPat += +pg.valor || 0;
+  }
+  for (const r of (d.db.pagamentos || []))
+    if (r.tipo === 'patrocinio' && r.status === 'Confirmado' && !propostasVinculadas.has(r.propostaId) &&
+      (noMes(r.confirmadoEm) || noMes(r.criadoEm))) receitaPat += +r.valor || 0;
+  const atuais = {
+    receitaPatrocinio: Math.round(receitaPat * 100) / 100,
+    inscricoes: (d.db.inscricoes || []).filter(i => i.status !== 'Cancelada' && noMes(i.criadoEm)).length,
+    novosAtletas: pessoas.filter(p => noMes(p.criadoEm)).length,
+    vendasLoja: Math.round((d.loja.pedidos || [])
+      .filter(p => ['pago', 'entregue'].includes(p.status) && (noMes(p.pagoEm) || noMes(p.criadoEm)))
+      .reduce((s, p) => s + (+p.total || 0), 0) * 100) / 100,
+    presencasTreinao: d.treinoes.reduce((s, t) =>
+      s + (t.confirmacoes || []).filter(c => c.presencaEm && noMes(c.presencaEm)).length, 0)
+  };
+  const defs = [
+    ['receitaPatrocinio', '🤝 Receita de patrocínio', 'R$'],
+    ['inscricoes', '✎ Inscrições no mês', ''],
+    ['novosAtletas', '♟ Novos atletas', ''],
+    ['vendasLoja', '🛍️ Vendas da loja', 'R$'],
+    ['presencasTreinao', '👥 Presenças em treinão', '']
+  ];
+  return { mes, itens: defs.map(([id, titulo, unidade]) => {
+    const meta = metasSalvas[id] != null ? +metasSalvas[id] : null;
+    const atual = atuais[id];
+    return { id, titulo, unidade, meta, atual,
+      percentual: meta && meta > 0 ? Math.min(100, Math.round(atual / meta * 100)) : null };
+  }) };
+}
+
+function fase2(d, analise, hoje) {
+  return { funil: montarFunil(d, hoje),
+    segmentos: montarSegmentos(d, analise.pessoas, hoje),
+    automacoes: montarAutomacoes(d, analise.pessoas, hoje),
+    metas: montarMetas(d, analise.pessoas, hoje) };
+}
+
 // ---------- Handler ADM ----------
 const crm_adm = async (req, res) => {
   try {
@@ -360,7 +582,7 @@ const crm_adm = async (req, res) => {
         if (pessoa) fichaAtleta = ficha(d, pessoa, hoje);
       }
       return res.json({ ok: true, hoje, kpis: analise.kpis, fila: analise.fila,
-        agentes: analise.agentes, atletas: lista.slice(0, 200), totalAtletas: lista.length,
+        agentes: analise.agentes, fase2: fase2(d, analise, hoje), atletas: lista.slice(0, 200), totalAtletas: lista.length,
         ficha: fichaAtleta,
         tarefas: d.crm.tarefas.filter(t => !t.concluida)
           .sort((a, b) => String(a.data || '9999').localeCompare(String(b.data || '9999'))).slice(0, 50),
@@ -395,8 +617,61 @@ const crm_adm = async (req, res) => {
       await salvarDocCrm(doc);
       return res.json({ ok: true });
     }
+
+    if (acao === 'funil-mover' || acao === 'funil-editar') {
+      const cardId = texto(corpo.cardId, 120);
+      const etapa = texto(corpo.etapa, 30);
+      if (!cardId || !ETAPAS_FUNIL.some(e => e.id === etapa))
+        return res.status(400).json({ erro: 'Card ou etapa inválida.' });
+      const d = await carregar();
+      const existe = d.propostas.some(p => p.id === cardId) ||
+        d.patrocinadores.some(p => 'pat:' + p.id === cardId);
+      if (!existe) return res.status(404).json({ erro: 'Card não encontrado no funil.' });
+      const atual = doc.funil[cardId] || {};
+      doc.funil[cardId] = { ...atual, etapa,
+        valorMensal: corpo.valorMensal != null && corpo.valorMensal !== ''
+          ? Math.max(0, Math.min(100000, +corpo.valorMensal || 0)) : atual.valorMensal,
+        proximoPasso: corpo.proximoPasso != null ? texto(corpo.proximoPasso, 300) : (atual.proximoPasso || ''),
+        proximaData: /^\d{4}-\d{2}-\d{2}$/.test(corpo.proximaData || '') ? corpo.proximaData
+          : (corpo.proximaData === '' ? '' : (atual.proximaData || '')),
+        atualizadoEm: new Date().toISOString() };
+      await salvarDocCrm(doc);
+      return res.json({ ok: true, card: { id: cardId, ...doc.funil[cardId] } });
+    }
+    if (acao === 'automacao-decidir') {
+      const id = texto(corpo.id, 160);
+      const decisao = texto(corpo.decisao, 20);
+      if (!/^[a-z]+-[A-Za-z0-9:_-]+$/.test(id) || !['aprovada', 'descartada'].includes(decisao))
+        return res.status(400).json({ erro: 'Decisão inválida.' });
+      const titulo = texto(corpo.titulo, 200);
+      const textoPronto = texto(corpo.textoPronto, 2000);
+      const telefone = texto(corpo.telefone, 30);
+      doc.automacoes.decisoes[id] = { status: decisao, em: new Date().toISOString() };
+      doc.automacoes.historico.push({ id, decisao, titulo,
+        em: new Date().toISOString(), enviadoAutomaticamente: false });
+      if (doc.automacoes.historico.length > 200)
+        doc.automacoes.historico = doc.automacoes.historico.slice(-200);
+      await salvarDocCrm(doc);
+      return res.json({ ok: true, decisao,
+        textoPronto: decisao === 'aprovada' ? textoPronto : '',
+        wa: decisao === 'aprovada' ? waLink(telefone, textoPronto) : null,
+        aviso: 'Nada foi enviado. Use o texto/link pronto para enviar você mesmo.' });
+    }
+    if (acao === 'metas-salvar') {
+      const mes = /^\d{4}-\d{2}$/.test(corpo.mes || '') ? corpo.mes : hoje.slice(0, 7);
+      const num = v => v == null || v === '' ? null : Math.max(0, Math.min(1000000, +v || 0));
+      doc.metas = { mes,
+        receitaPatrocinio: num(corpo.receitaPatrocinio),
+        inscricoes: num(corpo.inscricoes),
+        novosAtletas: num(corpo.novosAtletas),
+        vendasLoja: num(corpo.vendasLoja),
+        presencasTreinao: num(corpo.presencasTreinao),
+        atualizadoEm: new Date().toISOString() };
+      await salvarDocCrm(doc);
+      return res.json({ ok: true, metas: doc.metas });
+    }
     return res.status(400).json({ erro: 'Ação inválida.' });
   } catch (e) { return res.status(500).json({ erro: String(e && e.message || e) }); }
 };
 
-module.exports = { crm_adm, _teste: { montarPessoas, analisar, ficha, chavePessoa, docCrm } };
+module.exports = { crm_adm, _teste: { montarPessoas, analisar, ficha, chavePessoa, docCrm, fase2, montarFunil, montarSegmentos, montarAutomacoes, montarMetas, waLink, ETAPAS_FUNIL } };
