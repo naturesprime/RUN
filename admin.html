@@ -996,7 +996,13 @@ async function crmDashboard(){
  if(!ONLINE){box.innerHTML="";return}
  try{
   const d=await crmCarregar();
-  box.innerHTML=`<h2 style="margin-top:0">🧭 CRM — fila de atenção</h2>${crmFilaHtml(d.fila)}
+  box.innerHTML=`${d.fase4?`<h2 style="margin-top:0">☀️ Hoje — top decisões dos agentes</h2>${crmBriefingHtml(d.fase4.briefing)}
+   <p style="margin-top:10px"><button class="btn ghost sm" onclick="ir('hoje')">Abrir briefing completo</button>
+   <button class="btn ghost sm" onclick="ir('saude-atletas')">❤️ Saúde do atleta (${d.fase4.saude.resumo.alto} em risco alto)</button>
+   <button class="btn ghost sm" onclick="ir('roi-patrocinador')">📊 ROI patrocinador</button>
+   <button class="btn ghost sm" onclick="ir('rentabilidade-eventos')">🧮 Rentabilidade</button>
+   <button class="btn ghost sm" onclick="ir('oportunidades')">🗺️ Oportunidades</button></p>`:""}
+   <h2>🧭 CRM — fila de atenção</h2>${crmFilaHtml(d.fila)}
    <h2>Indicadores</h2>${crmKpisHtml(d.kpis)}
    <h2>🤖 Central de Agentes <span class="sub" style="font-size:12.5px">(regras sobre dados reais, custo R$ 0)</span></h2>
    ${crmAgentesHtml(d.agentes,true)}
@@ -1054,6 +1060,13 @@ function crmFichaHtml(f){
    Inscrições: <strong>${f.resumo.inscricoes}</strong> (${f.resumo.confirmadas} confirmadas, ${f.resumo.pendentes} pendentes)
    ${f.resumo.ultimaAtividade?" · última atividade em "+esc(fdata(f.resumo.ultimaAtividade)):""}
   </div>
+  ${f.saude?sec("❤️ Score de saúde (só ADM)",`<p style="margin:0 0 8px">${crmSaudeBadge(f.saude.risco,f.saude.score)}
+   <span class="sub">${esc(f.saude.acaoSugerida)}</span></p>
+   <div class="crm-grid">${f.saude.componentes.map(c=>`<div class="card" style="padding:12px">
+    <div class="l" style="margin:0">${esc(c.titulo)}</div>
+    <div class="n" style="font-size:19px">${c.pontos}/${c.maximo}</div>
+    <div class="l">${esc(c.detalhe)}</div></div>`).join("")}</div>
+   <p style="margin:10px 0 0"><button class="btn ghost sm" onclick="crmCopiar(this)" data-texto="${esc(f.saude.textoPronto)}">Copiar texto pronto</button></p>`):""}
   ${sec("🏁 Inscrições",lista(f.inscricoes,i=>`<div class="fila-item"><div style="flex:1"><strong>${esc(i.evento)}</strong>
     <div class="sub" style="margin:2px 0 0">${i.dataEvento?esc(fdata(i.dataEvento))+" · ":""}${esc(i.distancia||"")} · nº ${esc(i.numero||"—")} · ${esc(i.pagamento||"")} · ${esc(i.status||"")}${i.kitRetiradoEm?" · kit retirado":""}${i.presencaEm?" · presença na tenda":""}</div></div>
     <span>${i.valor!=null?brl(i.valor):""}</span></div>`,"Nenhuma inscrição registrada."))}
@@ -1203,8 +1216,51 @@ function crmRotinasHtml(lista,acoes){
  </div>`).join("");
 }
 
+
+// ---- CRM Fase 4: briefing, saúde, ROI, rentabilidade, oportunidades ----
+async function crm4Carregar(){
+ if(!ONLINE)throw new Error("offline");
+ await crmCarregar();
+ if(!CRM.fase4)throw new Error("sem fase4");
+ return CRM.fase4;
+}
+function crmBriefingHtml(b){
+ if(!b||!b.decisoes.length)return vazio("Nenhuma decisão crítica hoje pelos dados registrados. 🎉");
+ return `<div class="card">${b.decisoes.map(x=>`<div class="fila-item">
+  <span class="prio ${x.ordem<=2?"alta":x.ordem<=4?"media":"baixa"}">${x.ordem}º</span>
+  <div style="flex:1;min-width:0"><strong>${esc(x.categoria)} — ${esc(x.titulo)}</strong>
+  <div class="sub" style="margin:2px 0 0">${esc(x.detalhe)}</div></div>
+  <button class="btn sm" onclick="ir('${esc(x.tela)}')">Resolver</button>
+  ${x.textoPronto?`<button class="btn ghost sm" onclick="crmCopiar(this)" data-texto="${esc(x.textoPronto)}">Copiar texto</button>`:""}
+ </div>`).join("")}</div>`;
+}
+function crmSaudeBadge(risco,score){
+ const cls=risco==="baixo"?"ok":risco==="medio"?"warn":"red";
+ const rot=risco==="baixo"?"risco baixo":risco==="medio"?"risco médio":"risco alto";
+ return `<span class="badge ${cls}">score ${esc(score)} · ${rot}</span>`;
+}
+async function crmEventoCustoSalvar(id,btn){
+ const card=btn.closest(".insight");
+ const valor=card.querySelector('[name="custo"]').value;
+ const nota=card.querySelector('[name="custoNota"]').value;
+ try{const d=await crmPost({acao:"evento-custo-salvar",eventoId:id,valor,nota});
+  toast(d.aviso||"Custo salvo ✅");VIEWS["rentabilidade-eventos"]()}
+ catch(e){toast(e.message||"Erro ao salvar custo")}
+}
+async function crmEventoCustoRemover(id){
+ if(!confirm("Remover o custo lançado deste evento no CRM?"))return;
+ try{await crmPost({acao:"evento-custo-remover",eventoId:id});
+  toast("Custo removido");VIEWS["rentabilidade-eventos"]()}
+ catch(e){toast(e.message||"Erro ao remover custo")}
+}
+
 const MENUS=[
- ["dashboard","Visão geral","CRM: fila de atenção, indicadores e agentes","◈"],
+ ["dashboard","Visão geral","CRM: briefing de hoje, fila de atenção, indicadores e agentes","◈"],
+ ["hoje","Hoje — Briefing dos Agentes","Top 5 decisões do dia priorizadas por impacto","☀️"],
+ ["saude-atletas","Saúde do Atleta","Score 0–100 e risco de abandono — só para o ADM","❤️"],
+ ["roi-patrocinador","ROI do Patrocinador","Investimento, entregas, cliques e renovação por patrocinador","📊"],
+ ["rentabilidade-eventos","Rentabilidade por Evento","Receita, custo lançado, resultado e ponto de equilíbrio","🧮"],
+ ["oportunidades","Mapa de Oportunidades","Cruzamentos acionáveis dos dados da equipe","🗺️"],
  ["crm","Atleta 360° / CRM","Busca de atleta, ficha completa e follow-ups","🧭"],
  ["agentes","Central de Agentes","Agentes internos por regras sobre dados reais, custo R$ 0","🤖"],
  ["funil","Funil Comercial","Kanban de patrocínio: proposta → contato → negociação → fechado","🤝"],
@@ -1239,13 +1295,13 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","crm","agentes","funil","segmentos","automacoes","metas","campanhas","funil-atletas","previsao","rotinas","relatorio","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","notificacoes","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","hoje","saude-atletas","roi-patrocinador","rentabilidade-eventos","oportunidades","crm","agentes","funil","segmentos","automacoes","metas","campanhas","funil-atletas","previsao","rotinas","relatorio","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","notificacoes","comunicacao","relatorios","config"];
 const MENU_GRUPOS=[
- ["Visão Geral",["dashboard","relatorio","previsao","rotinas","metas","automacoes","agentes"]],
- ["Atletas / CRM",["crm","funil-atletas","segmentos","atletas","equipes","mural","ranking"]],
- ["Eventos e Provas",["eventos","inscricoes","checkin","resultados","desafio","treinoes","percursos"]],
+ ["Visão Geral",["dashboard","hoje","oportunidades","relatorio","previsao","rotinas","metas","automacoes","agentes"]],
+ ["Atletas / CRM",["crm","saude-atletas","funil-atletas","segmentos","atletas","equipes","mural","ranking"]],
+ ["Eventos e Provas",["eventos","rentabilidade-eventos","inscricoes","checkin","resultados","desafio","treinoes","percursos"]],
  ["Financeiro",["financeiro","mercadopago","comprovantes","loja"]],
- ["Marketing e Patrocínios",["funil","campanhas","patrocinadores","comunicacao","notificacoes"]],
+ ["Marketing e Patrocínios",["funil","roi-patrocinador","campanhas","patrocinadores","comunicacao","notificacoes"]],
  ["Operação",["relatorios"]],
  ["Configurações",["config"]]];
 let tela="dashboard",editando=null;
@@ -1634,6 +1690,138 @@ async relatorio(){
     <button class="btn ghost sm" onclick="ir('rotinas')">🗓️ Tarefas da semana</button>
     <button class="btn ghost sm" onclick="ir('previsao')">📈 Previsão do mês</button>
    </div></div>`;
+},
+
+async hoje(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver o briefing.");return}
+ $("#view").innerHTML='<p class="sub">Os agentes estão priorizando as decisões de hoje…</p>';
+ let f4;try{f4=await crm4Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar o briefing agora.");return}
+ const b=f4.briefing;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>☀️ Hoje — ${esc(fdata(b.data))}</strong>. ${esc(b.aviso)}
+  Esta é a abertura recomendada do ADM: resolva de cima para baixo.</div>
+  <h2 style="margin-top:0">Top 5 decisões do dia</h2>
+  ${crmBriefingHtml(b)}
+  <h2>Depois do top 5</h2>
+  <p class="acoes">
+   <button class="btn ghost sm" onclick="ir('automacoes')">⚡ Automações para aprovar</button>
+   <button class="btn ghost sm" onclick="ir('rotinas')">🗓️ Tarefas dos agentes</button>
+   <button class="btn ghost sm" onclick="ir('oportunidades')">🗺️ Mapa de oportunidades</button>
+   <button class="btn ghost sm" onclick="ir('relatorio')">📊 Relatório semanal</button>
+  </p>`;
+},
+async "saude-atletas"(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver a saúde dos atletas.");return}
+ $("#view").innerHTML='<p class="sub">Calculando score e risco de abandono…</p>';
+ let f4;try{f4=await crm4Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar a saúde dos atletas agora.");return}
+ const s=f4.saude;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>❤️ Score de saúde do atleta — só para o ADM, nunca público.</strong> ${esc(s.criterios)}</div>
+  <div class="crm-grid" style="margin-bottom:16px">
+   <div class="card"><div class="n">${s.resumo.scoreMedio}</div><div class="l">Score médio da base (${s.resumo.total} atletas)</div></div>
+   <div class="card"><div class="n">${s.resumo.baixo}</div><div class="l">🟢 Risco baixo (70+)</div></div>
+   <div class="card"><div class="n">${s.resumo.medio}</div><div class="l">🟡 Risco médio (40–69)</div></div>
+   <div class="card"><div class="n">${s.resumo.alto}</div><div class="l">🔴 Risco alto (abaixo de 40)</div></div>
+  </div>
+  <h2 style="margin-top:0">🔴 Maior risco de abandono — chamar primeiro</h2>
+  ${s.maiorRisco.length?`<div class="card">${s.maiorRisco.map(a=>`<div class="fila-item">
+   <div style="flex:1;min-width:0"><strong><a href="#" onclick="crmAbrirFicha('${esc(a.chave)}');return false">${esc(a.nome)}</a></strong>
+   ${crmSaudeBadge(a.risco,a.score)}
+   <div class="sub" style="margin:2px 0 0">${a.cidade?esc(a.cidade)+" · ":""}${a.temConta?"com conta":"sem conta"} ·
+   ${a.diasSemAtividade!=null?a.diasSemAtividade+" dia(s) sem atividade":"sem atividade datada"} · ${esc(a.acaoSugerida)}</div></div>
+   <button class="btn ghost sm" onclick="crmCopiar(this)" data-texto="${esc(a.textoPronto)}">Copiar texto</button>
+   <button class="btn ghost sm" onclick="crmAbrirFicha('${esc(a.chave)}')">Ficha 360°</button>
+  </div>`).join("")}</div>`:vazio("Ninguém em risco alto pelo score atual. 🎉")}
+  <h2>⭐ Mais saudáveis — reconhecer e ativar como embaixadores</h2>
+  ${s.maisSaudaveis.length?`<div class="card">${s.maisSaudaveis.map(a=>`<div class="fila-item">
+   <div style="flex:1;min-width:0"><strong><a href="#" onclick="crmAbrirFicha('${esc(a.chave)}');return false">${esc(a.nome)}</a></strong>
+   ${crmSaudeBadge(a.risco,a.score)}
+   <div class="sub" style="margin:2px 0 0">${esc(a.acaoSugerida)}</div></div>
+   <button class="btn ghost sm" onclick="crmCopiar(this)" data-texto="${esc(a.textoPronto)}">Copiar texto</button>
+  </div>`).join("")}</div>`:vazio("Sem atletas na base ainda.")}`;
+},
+async "roi-patrocinador"(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver o ROI.");return}
+ $("#view").innerHTML='<p class="sub">Cruzando investimento, entregas e cliques…</p>';
+ let f4;try{f4=await crm4Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar o ROI agora.");return}
+ const r=f4.roi;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>📊 ROI do patrocinador</strong> — ${esc(r.aviso)}</div>
+  <div class="crm-grid" style="margin-bottom:16px">
+   <div class="card"><div class="n">${r.resumo.ativos}/${r.resumo.total}</div><div class="l">Patrocinadores ativos / total</div></div>
+   <div class="card"><div class="n" style="font-size:22px">${brl(r.resumo.investimentoRegistrado)}</div><div class="l">Investimento registrado (pagamentos pagos)</div></div>
+   <div class="card"><div class="n">${r.resumo.atrasados}</div><div class="l">🔴 Com mensalidade atrasada</div></div>
+   <div class="card"><div class="n">${r.resumo.renovacoesProximas}</div><div class="l">⏰ Renovação em até 30 dias ou vencida</div></div>
+  </div>
+  ${r.lista.length?r.lista.map(x=>`<div class="card agente" style="margin-bottom:12px">
+   <strong style="font-size:16px">🤝 ${esc(x.empresa)}</strong>
+   <span class="badge ${x.saude==="em dia"?"ok":x.saude==="atrasado"||x.saude==="renovação vencida"?"red":"warn"}">${esc(x.saude)}</span>
+   <p class="sub" style="margin:6px 0">${esc(x.alerta)}
+   ${x.periodoInicio?"<br>Período: "+esc(fdata(x.periodoInicio))+(x.periodoFim?" a "+esc(fdata(x.periodoFim)):""):""}
+   ${x.proximoVencimento?" · próxima mensalidade "+brl(x.proximoVencimento.valor)+" em "+esc(fdata(x.proximoVencimento.vencimento))+" ("+esc(x.proximoVencimento.situacao)+")":""}</p>
+   <div class="crm-grid">
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${brl(x.investimentoRegistrado)}</div><div class="l">investido · ${x.mesesPagos} mês(es) pago(s)</div></div>
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${x.beneficiosEntregues}/${x.beneficiosTotal}</div><div class="l">benefícios entregues (${x.beneficiosEntreguesNoMes} neste mês)</div></div>
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${x.cliquesTotal}</div><div class="l">cliques no cartão (${x.cliquesNoMes} neste mês)${x.custoPorClique!=null?" · "+brl(x.custoPorClique)+"/clique":""}</div></div>
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${x.baseAtletasAtual}</div><div class="l">atletas na base atual · ${x.inscricoesConfirmadasBase} inscrições confirmadas</div></div>
+   </div>
+   ${x.beneficiosPendentes.length?`<p class="sub" style="margin:10px 0 0">Pendentes: ${esc(x.beneficiosPendentes.join(" · "))}</p>`:""}
+   <p class="acoes" style="margin:10px 0 0">
+    <button class="btn ghost sm" onclick="ir('patrocinadores')">Abrir patrocinadores</button>
+    <button class="btn ghost sm" onclick="ir('funil')">Funil comercial</button>
+   </p></div>`).join("")
+  :vazio("Nenhum patrocinador com acesso/contrato cadastrado ainda. Cadastre em Patrocinadores para o ROI aparecer aqui.")}`;
+},
+async "rentabilidade-eventos"(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver a rentabilidade.");return}
+ $("#view").innerHTML='<p class="sub">Calculando receita, custo e ponto de equilíbrio…</p>';
+ let f4;try{f4=await crm4Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar a rentabilidade agora.");return}
+ const r=f4.rentabilidade;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>🧮 Rentabilidade por evento</strong> — ${esc(r.aviso)}</div>
+  ${r.lista.length?r.lista.map(e=>`<div class="card agente insight" style="margin-bottom:12px">
+   <strong style="font-size:16px">🏁 ${esc(e.nome)}</strong>
+   <span class="sub">${e.data?esc(fdata(e.data)):""}${e.cidade?" · "+esc(e.cidade):""} · ${esc(e.status)}</span>
+   <div class="crm-grid" style="margin-top:10px">
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${brl(e.receitaConfirmada)}</div><div class="l">receita confirmada (${e.confirmadas} inscrições)</div></div>
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${brl(e.valorPendente)}</div><div class="l">pendente (${e.pendentes} inscrições)</div></div>
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${e.custo!=null?brl(e.custo):"—"}</div><div class="l">${e.custo!=null?"custo lançado no CRM":"custo não lançado"}</div></div>
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${e.resultadoEstimado!=null?brl(e.resultadoEstimado):"—"}</div>
+     <div class="l">${e.resultadoEstimado!=null?"resultado estimado":"lance o custo para ver o resultado"}
+     ${e.resultadoSePendentesPagarem!=null?"<br>se pendentes pagarem: "+brl(e.resultadoSePendentesPagarem):""}</div></div>
+    <div class="card" style="padding:12px"><div class="n" style="font-size:19px">${e.breakEvenInscricoes!=null?e.breakEvenInscricoes:"—"}</div>
+     <div class="l">inscrições p/ ponto de equilíbrio${e.ticketMedio?" · ticket médio "+brl(e.ticketMedio):""}
+     ${e.faltamParaBreakEven!=null?"<br>"+(e.faltamParaBreakEven>0?"faltam "+e.faltamParaBreakEven:"equilíbrio atingido ✅"):""}</div></div>
+   </div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:end">
+    <label style="min-width:180px">Custo total do evento (R$)
+     <input name="custo" type="number" min="0" step="0.01" value="${e.custo!=null?esc(e.custo):""}" placeholder="Ex.: 2500"></label>
+    <label style="flex:1;min-width:200px">Nota do custo
+     <input name="custoNota" value="${esc(e.custoNota)}" placeholder="Ex.: medalhas, som, tenda, água"></label>
+    <button class="btn sm" onclick="crmEventoCustoSalvar('${esc(e.id)}',this)">Salvar custo</button>
+    ${e.custo!=null?`<button class="btn ghost sm" onclick="crmEventoCustoRemover('${esc(e.id)}')">Remover custo</button>`:""}
+    <button class="btn ghost sm" onclick="ir('eventos')">Abrir evento</button>
+   </div></div>`).join("")
+  :vazio("Nenhum evento da equipe cadastrado ainda.")}`;
+},
+async oportunidades(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver as oportunidades.");return}
+ $("#view").innerHTML='<p class="sub">Cruzando os dados da equipe…</p>';
+ let f4;try{f4=await crm4Carregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar as oportunidades agora.");return}
+ const o=f4.oportunidades;
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>🗺️ Mapa de oportunidades</strong> — ${esc(o.aviso)}</div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+  ${o.itens.map(x=>`<div class="card agente">
+   <strong style="font-size:16px">${esc(x.icone)} ${esc(x.titulo)}</strong>
+   <div class="n" style="font-size:26px;margin:6px 0">${x.total}</div>
+   <p class="sub" style="margin:0 0 8px">${esc(x.detalhe)}</p>
+   <p style="background:#F2F8E8;border-radius:10px;padding:9px;font-size:13px;margin:0 0 10px">➡️ ${esc(x.proximoPasso)}</p>
+   <div class="acoes">
+    <button class="btn ghost sm" onclick="ir('${esc(x.tela)}')">Abrir tela</button>
+    ${x.textoPronto?`<button class="btn ghost sm" onclick="crmCopiar(this)" data-texto="${esc(x.textoPronto)}">Copiar texto pronto</button>`:""}
+   </div></div>`).join("")}
+  </div>`;
 },
 criar(){formEvento(editando?DB.eventos.find(e=>e.id===editando):null)},
 eventos(){
