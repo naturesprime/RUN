@@ -81,6 +81,19 @@ dialog::backdrop{background:rgba(23,26,24,.45);backdrop-filter:blur(3px)}
 .tl div{position:relative;font-size:14px;color:var(--txt)}.tl div::before{content:"";position:absolute;left:-27px;top:4px;width:11px;height:11px;border-radius:50%;background:var(--grn);box-shadow:0 0 0 4px rgba(139,203,53,.22)}
 .tl small{color:var(--mut);display:block;margin-top:2px}
 .pager{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--mut);font-size:13px}
+
+.navgrupo{font-size:10.5px;font-weight:800;letter-spacing:1.6px;color:var(--mut);text-transform:uppercase;padding:14px 12px 4px}
+aside.mini .navgrupo,aside.mini #buscaMenu{display:none}
+#buscaMenu{margin:14px 2px 2px;padding:9px 11px;font-size:13px}
+.crm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.fila-item{display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--line)}
+.fila-item:last-child{border-bottom:0}
+.prio{flex:0 0 auto;font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:3px 8px;border-radius:999px;text-transform:uppercase}
+.prio.alta{background:#FDECEA;color:#B03A2E}.prio.media{background:#FDF6E3;color:#8A6210}.prio.baixa{background:#EDF6DE;color:var(--grnd)}
+.agente{border-top:3px solid var(--grn)}
+.agente .funcao{color:var(--mut);font-size:13px;margin:4px 0 10px}
+.insight{background:#F7FAF2;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.insight strong{display:block;font-size:14px}.insight p{color:var(--mut);font-size:13px;margin:4px 0 8px;line-height:1.5}
 @media print{aside,.top,.sub,.aviso,#filtros,#finsc,.acoes,.noprint{display:none!important}main{max-width:none;padding:0}body{background:#fff;color:#000}.tw{border-color:#999;box-shadow:none}th,td{border-color:#bbb;color:#000;font-size:11px;padding:6px}th{color:#333}}
 @media(max-width:860px){
  aside{position:fixed;left:0;top:0;transform:translateX(-105%)}
@@ -94,6 +107,7 @@ dialog::backdrop{background:rgba(23,26,24,.45);backdrop-filter:blur(3px)}
 <div class="layout">
 <aside id="side">
  <div class="logo">NATURE'S <span>PRIME</span> RUN<small>ÁREA ADMINISTRATIVA</small></div>
+ <input id="buscaMenu" type="search" placeholder="🔎 Buscar função…" aria-label="Buscar função no menu">
  <nav id="menu"></nav>
  <div class="sidefoot"><a href="./">← Ver site público</a><a href="atleta.html">Área do atleta</a></div>
 </aside>
@@ -931,8 +945,124 @@ async function notifAdmCarregar(){
  };
 }
 
+
+// ---- CRM Fase 1: dashboard, Atleta 360°, Central de Agentes ----
+let CRM=null,CRM_FICHA=null;
+async function crmApi(opcoes,query){
+ const r=await fetch("/api/atleta/crm-adm"+(query||""),opcoes||{});
+ const d=await r.json().catch(()=>({}));return{ok:r.ok,d};
+}
+async function crmCarregar(query){
+ const{ok,d}=await crmApi(null,query||"");
+ if(!ok)throw new Error(d.erro||"erro");
+ CRM=d;if(d.ficha)CRM_FICHA=d.ficha;
+ return d;
+}
+function crmKpisHtml(k){
+ const cards=[["♟","Atletas (contas + inscrições)",k.atletas+" ("+k.contas+" com conta)"],
+  ["✓","Inscrições confirmadas",k.inscricoesConfirmadas],
+  ["◐","Inscrições pendentes",k.inscricoesPendentes+" · "+brl(k.valorPendente)],
+  ["🏁","Eventos publicados / próximos",k.eventosPublicados+" / "+k.eventosProximos],
+  ["◆","Patrocinadores / propostas novas",k.patrocinadores+" / "+k.propostasNovas],
+  ["🛍️","Pedidos da loja",k.pedidosLoja+(k.pedidosAguardando?" ("+k.pedidosAguardando+" aguardando)":"")],
+  ["🏆","Desafio ativo",k.desafioAtivo||"nenhum"],
+  ["👥","Treinões futuros",k.treinoesFuturos],
+  ["📌","Follow-ups abertos",k.tarefasAbertas]];
+ return `<div class="crm-grid">${cards.map(c=>`<div class="card"><div class="kpi-ic">${c[0]}</div><div class="n" style="font-size:21px">${esc(c[2])}</div><div class="l">${esc(c[1])}</div></div>`).join("")}</div>`;
+}
+function crmFilaHtml(fila){
+ if(!fila.length)return vazio("Nenhuma pendência na fila de atenção. 🎉");
+ return `<div class="card">${fila.map(f=>`<div class="fila-item"><span class="prio ${esc(f.prioridade)}">${esc(f.prioridade)}</span>
+  <div style="flex:1;min-width:0"><strong>${esc(f.titulo)}</strong>${f.detalhe?`<div class="sub" style="margin:2px 0 0">${esc(f.detalhe)}</div>`:""}</div>
+  <button class="btn ghost sm" onclick="ir('${esc(f.tela)}')">Abrir</button></div>`).join("")}</div>`;
+}
+function crmAgentesHtml(agentes,compacto){
+ return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">${agentes.map(a=>`
+  <div class="card agente"><strong style="font-size:16px">${esc(a.icone)} ${esc(a.nome)}</strong>
+   <p class="funcao">${esc(a.funcao)}</p>
+   ${a.insights.slice(0,compacto?1:4).map((ins,idx)=>`<div class="insight"><strong>${esc(ins.titulo)}</strong>
+    ${ins.detalhe?`<p>${esc(ins.detalhe)}</p>`:""}
+    <div class="acoes"><button class="btn ghost sm" onclick="ir('${esc(ins.tela)}')">Abrir tela</button>
+    ${ins.textoPronto?`<button class="btn ghost sm" onclick="crmCopiar(this)" data-texto="${esc(ins.textoPronto)}">Copiar texto pronto</button>`:""}</div></div>`).join("")}
+  </div>`).join("")}</div>`;
+}
+function crmCopiar(btn){
+ const t=btn.dataset.texto||"";
+ if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>toast("Texto copiado — cole onde quiser enviar"));
+ else toast("Copie manualmente: "+t);
+}
+async function crmDashboard(){
+ const box=document.getElementById("crmDashboard");if(!box)return;
+ if(!ONLINE){box.innerHTML="";return}
+ try{
+  const d=await crmCarregar();
+  box.innerHTML=`<h2 style="margin-top:0">🧭 CRM — fila de atenção</h2>${crmFilaHtml(d.fila)}
+   <h2>Indicadores</h2>${crmKpisHtml(d.kpis)}
+   <h2>🤖 Central de Agentes <span class="sub" style="font-size:12.5px">(regras sobre dados reais, custo R$ 0)</span></h2>
+   ${crmAgentesHtml(d.agentes,true)}
+   <p style="margin-top:12px"><button class="btn ghost sm" onclick="ir('crm')">Abrir Atleta 360° / CRM</button>
+   <button class="btn ghost sm" onclick="ir('agentes')">Ver todos os agentes</button></p>`;
+ }catch(e){box.innerHTML='<div class="aviso">Não consegui carregar o CRM agora. Recarregue logado no endereço da Vercel.</div>'}
+}
+function crmTarefasHtml(tarefas){
+ if(!tarefas||!tarefas.length)return '<p class="sub">Nenhum follow-up aberto.</p>';
+ return tarefas.map(t=>`<div class="fila-item"><span class="prio ${t.data&&CRM&&t.data<CRM.hoje?"alta":"media"}">${t.data?esc(fdata(t.data)):"sem data"}</span>
+  <div style="flex:1;min-width:0"><strong>${esc(t.titulo)}</strong>
+  <div class="sub" style="margin:2px 0 0">${esc(t.atletaNome||"")}${t.nota?" · "+esc(t.nota):""}</div></div>
+  <button class="btn ghost sm" onclick="crmTarefaAcao('${esc(t.id)}','tarefa-concluir')">Concluir</button>
+  <button class="btn ghost sm" onclick="if(confirm('Remover este follow-up?'))crmTarefaAcao('${esc(t.id)}','tarefa-remover')">Remover</button></div>`).join("");
+}
+async function crmTarefaAcao(id,acao){
+ const{ok,d}=await crmApi({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao,id})});
+ if(!ok){toast(d.erro||"Erro");return}
+ toast(acao==="tarefa-remover"?"Follow-up removido":"Follow-up concluído ✅");
+ if(tela==="crm")VIEWS.crm();else if(tela==="dashboard")ir("dashboard");
+}
+async function crmAbrirFicha(chave){
+ try{await crmCarregar("?atleta="+encodeURIComponent(chave));VIEWS.crm(true)}
+ catch(e){toast("Não consegui abrir a ficha agora")}
+}
+async function crmBuscar(valor){
+ try{await crmCarregar(valor?"?busca="+encodeURIComponent(valor):"");VIEWS.crm(true);
+  const el=document.getElementById("crmBusca");if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}}
+ catch(e){toast("Busca indisponível agora")}
+}
+function crmFichaHtml(f){
+ if(!f)return "";
+ const sec=(titulo,conteudo)=>`<h3 style="margin:18px 0 8px">${titulo}</h3>${conteudo}`;
+ const lista=(itens,fn,vazioTxt)=>itens&&itens.length?itens.map(fn).join(""):'<p class="sub">'+vazioTxt+'</p>';
+ return `<div class="card" style="margin-top:16px">
+  <strong style="font-size:19px">${esc(f.nome)}</strong> ${f.apelido?'<span class="sub">('+esc(f.apelido)+')</span>':""}
+  ${f.temConta?'<span class="badge ok">conta na Área do Atleta</span>':'<span class="badge warn">sem conta</span>'}
+  <div class="sub" style="margin:8px 0 0;line-height:1.7">
+   ${f.numero?"Nº "+esc(f.numero)+" · ":""}${f.email?esc(f.email)+" · ":""}${f.telefone?esc(f.telefone)+" · ":""}
+   ${f.cidade?esc(f.cidade)+(f.estado?"/"+esc(f.estado):"")+" · ":""}${f.camiseta?"Camiseta "+esc(f.camiseta)+" · ":""}
+   ${f.cpfMascarado?"CPF "+esc(f.cpfMascarado):""}<br>
+   Inscrições: <strong>${f.resumo.inscricoes}</strong> (${f.resumo.confirmadas} confirmadas, ${f.resumo.pendentes} pendentes)
+   ${f.resumo.ultimaAtividade?" · última atividade em "+esc(fdata(f.resumo.ultimaAtividade)):""}
+  </div>
+  ${sec("🏁 Inscrições",lista(f.inscricoes,i=>`<div class="fila-item"><div style="flex:1"><strong>${esc(i.evento)}</strong>
+    <div class="sub" style="margin:2px 0 0">${i.dataEvento?esc(fdata(i.dataEvento))+" · ":""}${esc(i.distancia||"")} · nº ${esc(i.numero||"—")} · ${esc(i.pagamento||"")} · ${esc(i.status||"")}${i.kitRetiradoEm?" · kit retirado":""}${i.presencaEm?" · presença na tenda":""}</div></div>
+    <span>${i.valor!=null?brl(i.valor):""}</span></div>`,"Nenhuma inscrição registrada."))}
+  ${sec("🏅 Resultados oficiais",lista(f.resultados,r=>`<div class="fila-item"><div style="flex:1"><strong>${esc(r.prova||"Prova")}</strong>
+    <div class="sub" style="margin:2px 0 0">${r.data?esc(fdata(r.data))+" · ":""}${r.distancia?esc(r.distancia)+" km · ":""}${r.posicao?"posição "+esc(r.posicao):""}</div></div>
+    <span>${r.tempoSeg?esc(Math.floor(r.tempoSeg/60)+":"+String(Math.round(r.tempoSeg%60)).padStart(2,"0")):""}</span></div>`,"Nenhum resultado oficial ligado a este atleta."))}
+  ${sec("📓 Treinos e desafio",f.treinos?`<p class="sub" style="margin:0">${f.treinos.total} treino(s) registrados · ${f.treinos.kmTotal} km no total${f.treinos.ultimo?" · último em "+esc(fdata(f.treinos.ultimo)):""}${f.desafio?" · desafio "+esc(f.desafio.nome)+": "+(f.desafio.participa?"participando":"não participa"):""}</p>`:'<p class="sub">Sem conta — treinos/desafio aparecem quando ele criar conta.</p>')}
+  ${sec("🛍️ Pedidos da loja",lista(f.pedidos,p=>`<div class="fila-item"><div style="flex:1"><strong>${esc(p.itens.join(", "))}</strong>
+    <div class="sub" style="margin:2px 0 0">${esc(p.status)}${p.criadoEm?" · "+esc(fdata(p.criadoEm)):""}</div></div><span>${brl(p.total)}</span></div>`,"Nenhum pedido."))}
+  ${sec("📌 Follow-ups deste atleta",crmTarefasHtml(f.tarefas.filter(t=>!t.concluida)))}
+  <form id="crmNovaTarefa" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+   <input name="titulo" placeholder="Novo follow-up (ex.: chamar pra próxima prova)" required style="flex:1;min-width:220px">
+   <input name="data" type="date" style="width:170px">
+   <input name="nota" placeholder="Nota (opcional)" style="flex:1;min-width:160px">
+   <button class="btn">Adicionar</button></form>
+ </div>`;
+}
+
 const MENUS=[
- ["dashboard","Visão geral","Resumo da equipe, eventos, inscrições e financeiro","◈"],
+ ["dashboard","Visão geral","CRM: fila de atenção, indicadores e agentes","◈"],
+ ["crm","Atleta 360° / CRM","Busca de atleta, ficha completa e follow-ups","🧭"],
+ ["agentes","Central de Agentes","Agentes internos por regras sobre dados reais, custo R$ 0","🤖"],
  ["atletas","Atletas","Atletas a partir das inscrições e contas da Área do Atleta","♟"],
  ["eventos","Eventos e corridas","Criar, editar, publicar, vagas e kits dos eventos","🏁"],
  ["inscricoes","Inscrições","Atletas inscritos por evento, pagamentos e exportações","✎"],
@@ -956,9 +1086,28 @@ const MENUS=[
  ["criar","Criar evento","Cadastre um novo evento da equipe","＋"],
  ["vagas","Controle de vagas","Ocupação de vagas por evento","▥"],
  ["kits","Kits e camisetas","Demanda de camisetas por tamanho","👕"]];
-const MENU_VISIVEL=["dashboard","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","notificacoes","comunicacao","relatorios","config"];
+const MENU_VISIVEL=["dashboard","crm","agentes","atletas","eventos","inscricoes","checkin","desafio","treinoes","percursos","mural","loja","ranking","financeiro","mercadopago","comprovantes","resultados","equipes","patrocinadores","notificacoes","comunicacao","relatorios","config"];
+const MENU_GRUPOS=[
+ ["Visão Geral",["dashboard","agentes"]],
+ ["Atletas / CRM",["crm","atletas","equipes","mural","ranking"]],
+ ["Eventos e Provas",["eventos","inscricoes","checkin","resultados","desafio","treinoes","percursos"]],
+ ["Financeiro",["financeiro","mercadopago","comprovantes","loja"]],
+ ["Marketing e Patrocínios",["patrocinadores","comunicacao","notificacoes"]],
+ ["Operação",["relatorios"]],
+ ["Configurações",["config"]]];
 let tela="dashboard",editando=null;
-$("#menu").innerHTML=MENUS.filter(m=>MENU_VISIVEL.includes(m[0])).map(m=>`<button data-t="${m[0]}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
+function renderMenu(filtro){
+ const f=String(filtro||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+ $("#menu").innerHTML=MENU_GRUPOS.map(([grupo,ids])=>{
+  const itens=ids.map(id=>MENUS.find(m=>m[0]===id)).filter(Boolean)
+   .filter(m=>!f||(m[1]+" "+m[2]).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().includes(f));
+  if(!itens.length)return "";
+  return `<div class="navgrupo">${grupo}</div>`+itens.map(m=>`<button data-t="${m[0]}" class="${m[0]===tela?"on":""}"><i>${m[3]}</i><span>${m[1]}</span></button>`).join("");
+ }).join("")||'<div class="navgrupo">Nada encontrado</div>';
+}
+renderMenu("");
+const buscaMenuEl=document.getElementById("buscaMenu");
+if(buscaMenuEl)buscaMenuEl.oninput=e=>renderMenu(e.target.value);
 $("#collapse").onclick=()=>$("#side").classList.toggle("mini");
 $("#menu").onclick=e=>{const b=e.target.closest("button");if(!b)return;ir(b.dataset.t)};
 $("#burger").onclick=()=>$("#side").classList.toggle("open");
@@ -999,8 +1148,8 @@ dashboard(){
   .forEach(i=>ativ.push([i.canceladoEm,"Inscrição cancelada — "+esc(i.nome),"nº "+i.numero]));
  (DB.comunicacoes||[]).slice(-3).forEach(c=>ativ.push([c.criadoEm,"Comunicação preparada — "+esc(c.tipoRotulo||c.tipo),esc(c.status)]));
  ativ.sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
- $("#view").innerHTML=`
- <div class="acoes" style="margin-bottom:18px">
+ $("#view").innerHTML=`<div id="crmDashboard"><p class="sub">Carregando CRM…</p></div>
+ <div class="acoes" style="margin:18px 0">
   <button class="btn sm" onclick="ir('criar')">＋ Criar evento</button>
   <button class="btn ghost sm" onclick="ir('inscricoes')">Cadastrar atleta / inscrição</button>
   <button class="btn ghost sm" onclick="ir('inscricoes')">Consultar inscrições</button>
@@ -1031,6 +1180,46 @@ dashboard(){
  <h2>Atividades recentes</h2>
  ${ativ.length?`<div class="card"><div class="tl">${ativ.slice(0,10).map(a=>`<div>${a[1]}<small>${fdataHora(a[0])} · ${a[2]}</small></div>`).join("")}</div></div>`
  :vazio("Nenhuma atividade registrada ainda — inscrições, pagamentos e comunicações aparecem aqui.")}`;
+ crmDashboard();
+},
+async crm(reusar){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para usar o CRM.");return}
+ if(!reusar||!CRM){$("#view").innerHTML='<p class="sub">Carregando CRM…</p>';
+  try{await crmCarregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar o CRM agora.");return}}
+ const d=CRM;
+ $("#view").innerHTML=`
+  <div class="acoes" style="margin-bottom:14px">
+   <input id="crmBusca" type="search" placeholder="🔎 Buscar atleta por nome, apelido ou cidade…" style="flex:1;min-width:240px"
+    oninput="clearTimeout(window._crmT);window._crmT=setTimeout(()=>crmBuscar(this.value),350)">
+   <button class="btn ghost sm" onclick="ir('agentes')">🤖 Central de Agentes</button>
+  </div>
+  <p class="sub" style="margin-top:0">${d.totalAtletas} atleta(s) na base (contas + inscrições, sem duplicar). Clique num nome para abrir a ficha 360°.</p>
+  <div class="tw"><table><tr><th>Atleta</th><th>Conta</th><th>Inscrições</th><th>Última atividade</th><th></th></tr>
+  ${d.atletas.map(a=>`<tr><td><strong>${esc(a.nome)}</strong>${a.cidade?'<br><small style="color:var(--mut)">'+esc(a.cidade)+'</small>':""}</td>
+   <td>${a.temConta?'<span class="badge ok">sim</span>':'<span class="badge warn">não</span>'}</td>
+   <td>${a.inscricoes} (${a.confirmadas} conf.${a.pendentes?", "+a.pendentes+" pend.":""})</td>
+   <td>${a.ultimaAtividade?esc(fdata(a.ultimaAtividade))+(a.diasSemAtividade>=60?' <span class="badge red">'+a.diasSemAtividade+' dias</span>':""):"—"}</td>
+   <td><button class="btn ghost sm" onclick="crmAbrirFicha('${esc(a.chave)}')">Ficha 360°</button></td></tr>`).join("")||'<tr><td colspan="5">Nenhum atleta encontrado.</td></tr>'}
+  </table></div>
+  ${CRM_FICHA?crmFichaHtml(CRM_FICHA):""}
+  <h2>📌 Follow-ups abertos da equipe</h2>
+  <div class="card">${crmTarefasHtml(d.tarefas)}</div>`;
+ const form=document.getElementById("crmNovaTarefa");
+ if(form)form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);
+  const{ok,d:resp}=await crmApi({method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({acao:"tarefa-criar",atletaChave:CRM_FICHA.chave,atletaNome:CRM_FICHA.nome,
+    titulo:fd.get("titulo"),data:fd.get("data"),nota:fd.get("nota")})});
+  if(!ok){toast(resp.erro||"Erro ao criar follow-up");return}
+  toast("Follow-up criado 📌");await crmCarregar("?atleta="+encodeURIComponent(CRM_FICHA.chave));VIEWS.crm(true)};
+},
+async agentes(){
+ if(!ONLINE){$("#view").innerHTML=vazio("Abra o painel pelo endereço da Vercel, logado, para ver os agentes.");return}
+ $("#view").innerHTML='<p class="sub">Os agentes estão lendo os dados reais da equipe…</p>';
+ try{await crmCarregar()}catch(e){$("#view").innerHTML=vazio("Não consegui carregar os agentes agora.");return}
+ $("#view").innerHTML=`
+  <div class="aviso"><strong>Honestidade primeiro:</strong> estes agentes são <strong>regras inteligentes sobre os dados reais</strong> da equipe — não são um modelo de linguagem e <strong>não geram custo</strong>. ${esc(CRM.llm.nota)}</div>
+  ${crmAgentesHtml(CRM.agentes,false)}
+  <h2>🧭 Fila de atenção (resumo)</h2>${crmFilaHtml(CRM.fila)}`;
 },
 criar(){formEvento(editando?DB.eventos.find(e=>e.id===editando):null)},
 eventos(){

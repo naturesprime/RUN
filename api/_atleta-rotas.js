@@ -9,6 +9,7 @@ const ST = require('./_strava');
 const RES = require('./_resultados');
 const RANK = require('./_ranking');
 const PUSH = require('./_push');
+const CRM = require('./_crm');
 // Garante código de check-in das inscrições confirmadas do atleta e
 // anexa o QR (SVG) ao resumo. Salva só se gerou algum código novo.
 async function comCheckin(db, lista) {
@@ -1571,4 +1572,5 @@ module.exports = { 'cadastro': cadastro, 'login': login, 'logout': logout, 'me':
   'loja': loja, 'loja-adm': loja_adm,
   'strava': strava, 'strava-callback': strava_callback,
   'notificacoes': notificacoes, 'notificacoes-adm': notificacoes_adm,
-  'resultados': RES.resultados, 'resultados-adm': RES.resultados_adm };
+  'resultados': RES.resultados, 'resultados-adm': RES.resultados_adm,
+  'crm-adm': CRM.crm_adm };
