@@ -266,9 +266,66 @@ async function patCriar(e){
 
 function removerPatrocinador(id){if(!confirm("Remover este patrocinador?"))return;DB.patrocinadores=DB.patrocinadores.filter(p=>p.id!==id);save();ir("patrocinadores")}
 function mostrarLogin(){
- const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(245,247,243,.96);display:flex;align-items:center;justify-content:center;z-index:99";
- o.innerHTML='<form id="flogin" style="background:#FFFFFF;border:1px solid #E8ECE5;border-radius:16px;padding:28px;width:min(92vw,360px);color:#171A18;box-shadow:0 24px 60px rgba(23,26,24,.14)"><h2 style="margin:0 0 6px">Área ADM</h2><p style="color:#5A635A;margin:0 0 16px">Nature\'s Prime Run — acesso do dono</p><input type="password" name="senha" placeholder="Senha ADM" required style="width:100%;padding:12px;border-radius:10px;border:1px solid #E8ECE5;background:#FFFFFF;color:#171A18;box-sizing:border-box"><p id="elogin" style="color:#C0392B;min-height:20px"></p><button style="width:100%;padding:12px;border:0;border-radius:10px;background:#8BCB35;color:#171A18;font-weight:700;cursor:pointer">Entrar</button></form>';
+ const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(245,247,243,.96);display:flex;align-items:center;justify-content:center;z-index:99;overflow:auto;padding:16px;box-sizing:border-box";
+ const inp="width:100%;padding:12px;border-radius:10px;border:1px solid #E8ECE5;background:#FFFFFF;color:#171A18;box-sizing:border-box;margin-bottom:8px";
+ o.innerHTML='<div style="background:#FFFFFF;border:1px solid #E8ECE5;border-radius:16px;padding:28px;width:min(92vw,420px);color:#171A18;box-shadow:0 24px 60px rgba(23,26,24,.14)">'
+ +'<form id="flogin"><h2 style="margin:0 0 6px">Área ADM</h2><p style="color:#5A635A;margin:0 0 16px">Nature\'s Prime Run — acesso do dono</p>'
+ +'<input type="password" name="senha" placeholder="Senha ADM" required autocomplete="current-password" style="'+inp+'">'
+ +'<p id="elogin" style="color:#C0392B;min-height:20px;margin:4px 0"></p>'
+ +'<button style="width:100%;padding:12px;border:0;border-radius:10px;background:#8BCB35;color:#171A18;font-weight:700;cursor:pointer">Entrar</button>'
+ +'<button type="button" id="btnEsqueci" style="width:100%;padding:10px;border:0;background:none;color:#57851F;font-weight:700;cursor:pointer;text-decoration:underline">Esqueci minha senha</button></form>'
+ +'<div id="painelRecuperacao" style="display:none;border-top:1px solid #E8ECE5;margin-top:8px;padding-top:14px">'
+ +'<h3 style="margin:0 0 8px">Recuperar acesso</h3>'
+ +'<p style="color:#5A635A;font-size:14px;margin:0 0 12px">Por segurança, ninguém redefine a senha só tocando neste botão. Use o link enviado ao e-mail do dono, o código de recuperação guardado, ou o passo a passo da Vercel.</p>'
+ +'<form id="ftokenRec" style="display:none"><p style="font-size:14px;margin:0 0 8px"><strong>Link do e-mail recebido.</strong> Defina a nova senha:</p>'
+ +'<input type="password" name="novaSenha" placeholder="Nova senha (mín. 10 caracteres)" required minlength="10" autocomplete="new-password" style="'+inp+'">'
+ +'<input type="password" name="novaSenha2" placeholder="Repetir nova senha" required minlength="10" autocomplete="new-password" style="'+inp+'">'
+ +'<button style="width:100%;padding:12px;border:0;border-radius:10px;background:#8BCB35;color:#171A18;font-weight:700;cursor:pointer">Redefinir senha</button></form>'
+ +'<button type="button" id="btnEmailRec" style="width:100%;padding:12px;border:1px solid #57851F;border-radius:10px;background:#FFFFFF;color:#57851F;font-weight:700;cursor:pointer">Enviar link para o e-mail do dono</button>'
+ +'<p id="msgRec" style="font-size:14px;min-height:20px;margin:8px 0"></p>'
+ +'<form id="fcodigoRec"><p style="font-size:14px;margin:8px 0"><strong>Tenho código de recuperação</strong></p>'
+ +'<input name="codigo" placeholder="Código (ex.: NPR-XXXX-XXXX-XXXX)" autocomplete="off" style="'+inp+'">'
+ +'<input type="password" name="novaSenha" placeholder="Nova senha (mín. 10 caracteres)" required minlength="10" autocomplete="new-password" style="'+inp+'">'
+ +'<input type="password" name="novaSenha2" placeholder="Repetir nova senha" required minlength="10" autocomplete="new-password" style="'+inp+'">'
+ +'<button style="width:100%;padding:12px;border:0;border-radius:10px;background:#171A18;color:#FFFFFF;font-weight:700;cursor:pointer">Redefinir com código</button></form>'
+ +'<details id="passosVercel" style="margin-top:14px;font-size:14px"><summary style="font-weight:700;cursor:pointer">Não tenho código nem e-mail: recuperar pela Vercel</summary>'
+ +'<ol style="color:#333A33;line-height:1.55;padding-left:20px">'
+ +'<li>Abra a <strong>Vercel</strong> e entre no projeto <strong>natures-prime-run</strong>.</li>'
+ +'<li>Vá em <strong>Configurações → Variáveis de Ambiente</strong> (Settings → Environment Variables).</li>'
+ +'<li>Edite <strong>ADM_SENHA</strong> com uma senha nova sua (só lá, nunca no chat) e salve em <strong>Production</strong>.</li>'
+ +'<li>Crie a variável <strong>ADM_RECUPERAR_SENHA</strong> com valor <strong>1</strong> em Production.</li>'
+ +'<li>Faça um novo deploy: <strong>Implantações → ⋯ → Reimplantar</strong> (Deployments → Redeploy).</li>'
+ +'<li>Volte aqui e entre com a senha que você colocou em ADM_SENHA.</li>'
+ +'<li>Logado, troque a senha em <strong>Configurações → Segurança</strong> e gere seu código de recuperação.</li>'
+ +'<li>Por fim, apague <strong>ADM_RECUPERAR_SENHA</strong> na Vercel e faça novo deploy.</li></ol></details>'
+ +'</div></div>';
  document.body.appendChild(o);
+ const painel=o.querySelector("#painelRecuperacao");
+ const msg=o.querySelector("#msgRec");
+ o.querySelector("#btnEsqueci").onclick=()=>{painel.style.display=painel.style.display==="none"?"block":"none"};
+ const tokenRec=new URLSearchParams(location.search).get("recuperar");
+ if(tokenRec){painel.style.display="block";o.querySelector("#ftokenRec").style.display="block"}
+ async function redefinir(corpo){
+  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(corpo)});
+  const d=await r.json().catch(()=>({}));
+  msg.style.color=r.ok?"#57851F":"#C0392B";
+  msg.textContent=r.ok?(d.mensagem||"Senha redefinida. Entre com a nova senha."):(d.erro||"Não foi possível redefinir.");
+  if(r.ok){history.replaceState(null,"",location.pathname);painel.style.display="none"}
+ }
+ o.querySelector("#ftokenRec").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
+  if(f.get("novaSenha")!==f.get("novaSenha2")){msg.style.color="#C0392B";msg.textContent="As novas senhas não conferem.";return}
+  redefinir({acao:"redefinir-senha",token:tokenRec,novaSenha:f.get("novaSenha")})};
+ o.querySelector("#fcodigoRec").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
+  if(f.get("novaSenha")!==f.get("novaSenha2")){msg.style.color="#C0392B";msg.textContent="As novas senhas não conferem.";return}
+  redefinir({acao:"redefinir-senha",codigo:f.get("codigo"),novaSenha:f.get("novaSenha")})};
+ o.querySelector("#btnEmailRec").onclick=async()=>{
+  msg.style.color="#5A635A";msg.textContent="Pedindo link de recuperação…";
+  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"esqueci-senha"})});
+  const d=await r.json().catch(()=>({}));
+  msg.style.color=r.ok?"#57851F":"#C0392B";
+  msg.textContent=d.mensagem||d.erro||"Não foi possível pedir o link.";
+  if(r.ok&&d.emailConfigurado===false)o.querySelector("#passosVercel").open=true;
+ };
  o.querySelector("#flogin").onsubmit=async e=>{e.preventDefault();
   const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({senha:new FormData(e.target).get("senha")})});
   if(r.ok){o.remove();conectar()}else{const d=await r.json().catch(()=>({}));o.querySelector("#elogin").textContent=d.erro||"Não foi possível entrar"}};
@@ -2508,6 +2565,11 @@ config(){
   <label>Nova senha (mín. 10 caracteres)<input name="novaSenha" type="password" required minlength="10" autocomplete="new-password"></label>
   <label>Repetir nova senha<input name="novaSenha2" type="password" required minlength="10" autocomplete="new-password"></label>
   <button class="btn" type="submit">Trocar senha ADM</button></form>
+ <h3>Código de recuperação</h3>
+ <p class="sub" id="statusCodigoRec">Carregando…</p>
+ <p class="sub">Gere um código, guarde fora do site (papel ou gerenciador de senhas) e use no botão “Esqueci minha senha” se perder o acesso. Mostrar uma única vez; gerar outro invalida o anterior.</p>
+ <div class="acoes"><button class="btn ghost" id="btnGerarCodigo" type="button">Gerar código de recuperação</button></div>
+ <div id="codigoGerado"></div>
  <h2>Cópia de segurança</h2><div class="acoes">
   <button class="btn ghost" onclick="backup()">Baixar backup (JSON)</button>
   <button class="btn ghost" onclick="baixarBackupCompleto()">Baixar backup completo do servidor</button>
@@ -2520,6 +2582,17 @@ config(){
   if(!ONLINE){toast("Troque a senha pelo painel da Vercel, logado");return}
   const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"trocar-senha",senhaAtual:f.get("senhaAtual"),novaSenha:f.get("novaSenha")})});
   const j=await r.json().catch(()=>({}));toast(r.ok?"Senha ADM alterada; outras sessões encerradas":(j.erro||"Erro ao trocar a senha"));if(r.ok)fs.reset()};
+ const stCod=$("#statusCodigoRec");
+ if(stCod&&ONLINE)fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"codigo-recuperacao-status"})})
+  .then(r=>r.json()).then(j=>{stCod.textContent=j.existe?("Código ativo desde "+fdataHora(j.criadoEm)+". E-mail de recuperação: "+(j.emailConfigurado?"configurado.":"não configurado (Resend + ADM_EMAIL na Vercel).")):("Nenhum código gerado ainda. E-mail de recuperação: "+(j.emailConfigurado?"configurado.":"não configurado (Resend + ADM_EMAIL na Vercel)."))})
+  .catch(()=>{stCod.textContent="Não foi possível conferir o código."});
+ const btnCod=$("#btnGerarCodigo");
+ if(btnCod)btnCod.onclick=async()=>{if(!ONLINE){toast("Gere o código pelo painel da Vercel, logado");return}
+  if(!confirm("Gerar novo código? O anterior, se existir, deixa de valer."))return;
+  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"gerar-codigo-recuperacao"})});
+  const j=await r.json().catch(()=>({}));
+  $("#codigoGerado").innerHTML=r.ok?`<div class="aviso" style="margin-top:10px"><strong>Código de recuperação (mostrado uma vez):</strong><br><code style="font-size:18px">${esc(j.codigo)}</code><br>Guarde fora do site. Não compartilhe.</div>`:`<div class="aviso">${esc(j.erro||"Erro ao gerar código")}</div>`;
+  if(r.ok&&stCod)stCod.textContent="Código ativo gerado agora."};
 }};
 function formEvento(e){
  e=e||{distancias:["5 km"],status:"Rascunho"};
