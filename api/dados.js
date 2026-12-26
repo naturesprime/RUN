@@ -33,7 +33,7 @@ module.exports = async (req, res) => {
       seg.corsPublico(req, res, 'GET,OPTIONS'); res.setHeader('Cache-Control','public, max-age=60');
       const waDig = String((d.config && d.config.whatsapp) || '').replace(/\D/g, '');
       const whatsappEquipe = waDig.length >= 12 ? waDig
-        : waDig.length >= 10 ? '55' + waDig : '55629915424777';
+        : waDig.length >= 10 ? '55' + waDig : '5562991542477';
       return res.json({ eventos: pub, publico: true, whatsappEquipe });
     }
     if (req.method === 'PUT') {

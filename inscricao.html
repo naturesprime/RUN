@@ -75,7 +75,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const brl=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 let eventos=[],metodo="pix",transacao=null,timer=null,mpCfg=null,mpJs=null,mpBin="",mpPaymentMethodId="",forcarPro=false;
-let waEquipe="55629915424777",dadosWhats=null;
+let waEquipe="5562991542477",dadosWhats=null;
 // Botão wa.me (decisão do dono 25/12/2026): nada é enviado automaticamente;
 // o atleta toca, o WhatsApp abre com os detalhes prontos e ele envia.
 function textoWhats(d){

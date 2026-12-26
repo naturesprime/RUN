@@ -598,7 +598,7 @@ async function api(caminho,opcoes){
  if(!r.ok)throw new Error(j.erro||"Algo deu errado. Tente novamente.");
  return j;
 }
-let waEquipe="55629915424777";
+let waEquipe="5562991542477";
 // Botão wa.me (decisão do dono 25/12/2026): nada automático; o atleta envia.
 fetch("/api/dados").then(r=>r.json()).then(d=>{
  if(d.whatsappEquipe)waEquipe=String(d.whatsappEquipe).replace(/\D/g,"")||waEquipe;

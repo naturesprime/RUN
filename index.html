@@ -968,7 +968,7 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
   var msg=document.getElementById('patrocinarMsg');
   var btn=document.getElementById('btnEnviarPatrocinio');
   var btnAceitar=document.getElementById('btnAceitarPatrocinio');
-  var waEquipe='55629915424777';
+  var waEquipe='5562991542477';
   fetch((location.hostname.endsWith('vercel.app')?'':'https://natures-prime-run.vercel.app')+'/api/dados')
     .then(function(r){return r.json()}).then(function(d){
       if(d.whatsappEquipe)waEquipe=String(d.whatsappEquipe).replace(/\D/g,'')||waEquipe;
