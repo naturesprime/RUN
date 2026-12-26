@@ -598,6 +598,30 @@ async function api(caminho,opcoes){
  if(!r.ok)throw new Error(j.erro||"Algo deu errado. Tente novamente.");
  return j;
 }
+let waEquipe="55629915424777";
+// Botão wa.me (decisão do dono 25/12/2026): nada automático; o atleta envia.
+fetch("/api/dados").then(r=>r.json()).then(d=>{
+ if(d.whatsappEquipe)waEquipe=String(d.whatsappEquipe).replace(/\D/g,"")||waEquipe;
+ document.querySelectorAll("a[data-wa-texto]").forEach(a=>{
+  a.href="https://wa.me/"+waEquipe+"?text="+encodeURIComponent(a.dataset.waTexto)});
+}).catch(()=>{});
+function botaoWhatsInscricao(i){
+ const pag=(i.pagamento==="Confirmado"||i.pagamento==="Pago")?"confirmado ✅"
+  :(i.pagamento==="Rejeitado"||i.pagamento==="Cancelado")?String(i.pagamento).toLowerCase()+" ❌"
+  :"aguardando pagamento ⏳";
+ const texto=["Olá! Seguem os detalhes da minha inscrição na Nature's Prime Run. 🏃",
+  atleta&&atleta.nome?"Nome: "+atleta.nome:"",
+  i.evento?"Evento: "+i.evento:"",
+  i.distancia?"Distância: "+i.distancia:"",
+  i.camiseta?"Camiseta: "+i.camiseta:"",
+  "Valor: "+brl(i.valor),
+  "Pagamento: "+pag,
+  (i.numero!==undefined&&i.numero!==null&&i.numero!=="")?"Inscrição nº: "+i.numero:"",
+  i.checkinCodigo?"Código de check-in: "+i.checkinCodigo:""].filter(Boolean).join("\n");
+ return '<p style="margin:12px 0 0"><a class="btn sm" data-wa-texto="'+esc(texto)
+  +'" target="_blank" rel="noopener" style="background:#25D366;color:#06351a" href="https://wa.me/'
+  +waEquipe+'?text='+encodeURIComponent(texto)+'">💬 Enviar detalhes no WhatsApp</a></p>';
+}
 function badgePagamento(p){
  if(p==="Confirmado"||p==="Pago")return '<span class="badge ok">Pago</span>';
  if(p==="Rejeitado"||p==="Cancelado")return '<span class="badge red">'+esc(p)+'</span>';
@@ -634,7 +658,7 @@ function itemInscricao(i){
     +esc(String(i.resultadoOficial.distanciaKm).replace(".",","))+" km"
     +(i.resultadoOficial.posicaoGeral?" · "+i.resultadoOficial.posicaoGeral+"º geral":"")
     +(i.resultadoOficial.posicaoCategoria?" · "+i.resultadoOficial.posicaoCategoria+"º categoria":""):"")
-  +"</div>"+blocoCheckin(i)+"</div>";
+  +"</div>"+botaoWhatsInscricao(i)+blocoCheckin(i)+"</div>";
 }
 async function carregarInicio(){
  const j=await api("/api/atleta/me");atleta=j.atleta;

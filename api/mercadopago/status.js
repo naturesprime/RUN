@@ -40,6 +40,7 @@ module.exports = async (req, res) => {
     }
     return res.json({ ok: true, checkin, transacaoId: reg.id, numero: insc && insc.numero,
       evento: evento && evento.nome, valor: reg.valor, metodo: reg.metodo,
+      nome: insc ? insc.nome : '', distancia: insc ? (insc.distancia || '') : '', camiseta: insc ? (insc.camiseta || '') : '',
       status: reg.status, statusMp: reg.statusMp || null, expiraEm: reg.expiraEm || null,
       expirado: reg.status !== 'Confirmado' && !!reg.expiraEm && new Date(reg.expiraEm) < new Date(),
       qrCodeBase64: reg.status === 'Confirmado' ? null : (reg.qrCodeBase64 || null),

@@ -44,6 +44,7 @@ module.exports = async (req, res) => {
     const respostaDe = reg => {
       const insc = db.inscricoes.find(i => i.id === reg.inscricaoId);
       return { ok: true, transacaoId: reg.id, numero: insc && insc.numero, evento: evento.nome, valor: reg.valor,
+        nome: insc ? insc.nome : '', distancia: insc ? (insc.distancia || '') : '', camiseta: insc ? (insc.camiseta || '') : '',
         status: reg.status, metodo: reg.metodo, expiraEm: reg.expiraEm || null,
         qrCodeBase64: reg.qrCodeBase64 || null, pixCopiaCola: reg.pixCopiaCola || null,
         checkoutUrl: reg.checkoutUrl || null, transparente: !!reg.mpOrderId, jaExistia: true };

@@ -31,6 +31,7 @@ module.exports = async (req, res) => {
     if (valor <= 0) return res.status(409).json({ erro: 'Valor da inscrição não definido.' });
     const respostaDe = reg => ({ ok: true, transacaoId: reg.id, numero: insc.numero,
       evento: evento && evento.nome, valor: reg.valor, status: reg.status, metodo: reg.metodo,
+      nome: insc.nome || '', distancia: insc.distancia || '', camiseta: insc.camiseta || '',
       expiraEm: reg.expiraEm || null, qrCodeBase64: reg.qrCodeBase64 || null,
       pixCopiaCola: reg.pixCopiaCola || null, checkoutUrl: reg.checkoutUrl || null,
       transparente: !!reg.mpOrderId });

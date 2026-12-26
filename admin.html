@@ -2098,7 +2098,7 @@ comunicacao(){
  const stBadge=st=>`<span class="badge ${st==="Enviada"?"ok":st==="Aguardando envio"?"warn":"red"}">${esc(st)}</span>`;
  $("#view").innerHTML=`
  <div class="aviso"><strong>Sem simulação de envio:</strong> aqui a mensagem nasce <strong>Preparada</strong>.
- Ela só vira <strong>Enviada</strong> quando você confirmar o envio manual (links do WhatsApp) ou quando a API oficial do WhatsApp Business estiver configurada no servidor e responder sucesso.</div>
+ Ela só vira <strong>Enviada</strong> quando você confirmar o envio manual (links do WhatsApp). Envio automático foi descartado por decisão do dono: quem envia é você, tocando nos links.</div>
  <form id="fcom" onsubmit="return false">
   <label>Evento<select onchange="COM.eventoId=this.value;COM.texto='';VIEWS.comunicacao()">
    ${ev.length?ev.map(x=>`<option value="${x.id}" ${COM.eventoId===x.id?"selected":""}>${esc(x.nome)} — ${fdata(x.data)}</option>`).join(""):'<option value="">Nenhum evento cadastrado</option>'}</select></label>
@@ -2127,19 +2127,13 @@ comunicacao(){
     </div>
     <div class="acoes" style="margin-top:10px">
      <button class="btn sm" onclick="confirmarEnvioManual('${c.id}')">Confirmar que enviei manualmente</button>
-     <button class="btn ghost sm" onclick="enviarViaApi('${c.id}')">Enviar via API WhatsApp Business</button>
      <button class="btn ghost sm" onclick="excluirComunicacao('${c.id}')">Excluir do histórico</button>
     </div>`:""}
   </div>`).join(""):vazio("Nenhuma comunicação preparada para este evento ainda.")}
- <h2>WhatsApp Business (API oficial)</h2>
+ <h2>WhatsApp da equipe</h2>
  <div class="card">
-  <p style="margin-top:0">O envio automático usa a <strong>API oficial do WhatsApp Business (Meta)</strong> e exige conta comercial verificada, número aprovado e modelos de mensagem (templates) aprovados pela Meta, além do consentimento dos atletas.</p>
-  <p>As credenciais ficam <strong>somente no servidor</strong> (variáveis de ambiente do projeto na Vercel) — nunca neste navegador nem no chat:</p>
-  <ul>
-   <li><code>WHATSAPP_TOKEN</code> — token de acesso permanente da conta</li>
-   <li><code>WHATSAPP_PHONE_NUMBER_ID</code> — ID do número remetente</li>
-  </ul>
-  <p class="sub">Enquanto essas variáveis não existirem, o botão “Enviar via API” responde que a integração não está configurada e <strong>nada é marcado como enviado</strong>. O endpoint já está pronto em <code>/api/whatsapp</code> e só aceita requisições com seu login ADM.</p>
+  <p style="margin-top:0">Sem envio automático (decisão do dono em 25/12/2026): as mensagens saem pelos <strong>links wa.me</strong> acima, enviados por você, e o atleta também tem o botão <strong>“Enviar detalhes no WhatsApp”</strong> na confirmação da inscrição e na Área do Atleta, que abre o WhatsApp da equipe com os detalhes prontos.</p>
+  <p class="sub">O número usado é o <strong>WhatsApp da equipe</strong> em Configurações (se vazio, o número oficial padrão). Nenhuma API, token ou custo por mensagem.</p>
  </div>`;
 },
 async mercadopago(){
@@ -2675,23 +2669,6 @@ window.confirmarEnvioManual=id=>{const c=(DB.comunicacoes||[]).find(x=>x.id===id
  save();toast("Comunicação marcada como enviada");VIEWS.comunicacao()};
 window.excluirComunicacao=id=>{if(!confirm("Excluir esta comunicação do histórico?"))return;
  DB.comunicacoes=(DB.comunicacoes||[]).filter(x=>x.id!==id);save();VIEWS.comunicacao()};
-window.enviarViaApi=async id=>{const c=(DB.comunicacoes||[]).find(x=>x.id===id);if(!c)return;
- if(!ONLINE){toast("Envio via API só funciona no endereço da Vercel, com login");return}
- const dest=c.destinatarios.filter(d=>soDigitos(d.telefone).length>=10);
- if(!dest.length){toast("Nenhum destinatário com telefone válido");return}
- if(!confirm("Enviar via API oficial do WhatsApp Business para "+dest.length+" destinatário(s)?"))return;
- let ok=0,falhas=[];
- for(const d of dest){
-  try{const r=await fetch("/api/whatsapp",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({telefone:telWhats(d.telefone),texto:c.texto})});
-   const j=await r.json().catch(()=>({}));
-   if(r.ok&&j.ok)ok++;else falhas.push(j.erro||("HTTP "+r.status));
-  }catch(err){falhas.push("sem conexão")}}
- if(ok===dest.length){c.status="Enviada";c.canal="API oficial WhatsApp Business";c.enviadoEm=new Date().toISOString();save();
-  toast("Mensagem enviada via API para "+ok+" destinatário(s)")}
- else{c.status="Aguardando envio";save();
-  toast("Não enviado ("+ok+"/"+dest.length+"): "+(falhas[0]||"erro"))}
- VIEWS.comunicacao()};
 window.filtrarMp=()=>{const ev=document.getElementById("mpEv").value;
  const at=document.getElementById("mpAtleta").value.toLowerCase();
  const lista=(window._mpTransacoes||[]).filter(t=>(!ev||t.evento===ev)&&(!at||(t.atleta||"").toLowerCase().includes(at)));

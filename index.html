@@ -952,6 +952,7 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
       <input name="consentimento" type="checkbox" required style="margin-top:3px">
       <span>Autorizo a Nature's Prime Run a usar estes dados para entrar em contato sobre patrocínio, conforme a <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label>
     <p id="patrocinarMsg" role="status" style="display:none;margin:0 0 14px;padding:11px;border-radius:10px;font-size:14px"></p>
+    <p id="patrocinarWhats" style="display:none;margin:0 0 14px"></p>
     <p style="margin:0 0 12px;font-size:14px;color:#3C453C">Ao <strong>aceitar a proposta</strong>, você paga agora, pelo Mercado Pago (Pix ou cartão), <strong>só a 1ª mensalidade: R$ 400,00</strong>. Não há cobrança automática das demais mensalidades — elas são combinadas com a equipe. Atraso: multa de 2% + juros de 1% ao mês, pro rata die.</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
       <button class="btn btn-blue" type="submit" id="btnAceitarPatrocinio">Aceitar proposta e pagar R$ 400,00</button>
@@ -967,9 +968,14 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
   var msg=document.getElementById('patrocinarMsg');
   var btn=document.getElementById('btnEnviarPatrocinio');
   var btnAceitar=document.getElementById('btnAceitarPatrocinio');
+  var waEquipe='55629915424777';
+  fetch((location.hostname.endsWith('vercel.app')?'':'https://natures-prime-run.vercel.app')+'/api/dados')
+    .then(function(r){return r.json()}).then(function(d){
+      if(d.whatsappEquipe)waEquipe=String(d.whatsappEquipe).replace(/\D/g,'')||waEquipe;
+    }).catch(function(){});
   var idemKey='';
   document.getElementById('btnPatrocinar').addEventListener('click',function(){
-    msg.style.display='none'; form.reset(); idemKey='pat-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+    msg.style.display='none'; document.getElementById('patrocinarWhats').style.display='none'; form.reset(); idemKey='pat-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
     if(dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
   });
   document.getElementById('btnFecharPatrocinar').addEventListener('click',function(){ dlg.close(); });
@@ -994,7 +1000,15 @@ document.getElementById('cookieOk').addEventListener('click', function(){ cookie
       .then(function(r){ return r.json().catch(function(){return{}}).then(function(d){ return {ok:r.ok,d:d}; }); })
       .then(function(x){
         if(x.ok&&x.d.checkoutUrl){ mostrar('Proposta aceita! Redirecionando para o pagamento seguro do Mercado Pago (1ª mensalidade: R$ 400,00)...',true); location.href=x.d.checkoutUrl; return; }
-        if(x.ok){ mostrar('Proposta enviada! Obrigado pelo interesse — a equipe entra em contato pelo WhatsApp informado.',true); form.reset(); }
+        if(x.ok){ mostrar('Proposta enviada! Obrigado pelo interesse — a equipe entra em contato pelo WhatsApp informado.',true);
+          var texto=['Olá! Enviei uma proposta de patrocínio para a Nature\'s Prime Run. 🤝',
+            'Empresa: '+dados.empresa,'Nome: '+dados.nome,
+            'Proposta: R$ 400,00/mês (março a dezembro de 2027)',
+            'Status: proposta enviada pelo site, aguardando contato'].join('\n');
+          var box=document.getElementById('patrocinarWhats');
+          box.innerHTML='<a class="btn" target="_blank" rel="noopener" style="background:#25D366;color:#06351a;text-decoration:none" href="https://wa.me/'
+            +waEquipe+'?text='+encodeURIComponent(texto)+'">💬 Enviar detalhes no WhatsApp</a>';
+          box.style.display='block'; form.reset(); }
         else mostrar(x.d.erro||'Não foi possível enviar agora. Tente novamente em instantes.',false);
       })
       .catch(function(){ mostrar('Sem conexão com o servidor. Confira sua internet e tente de novo.',false); })

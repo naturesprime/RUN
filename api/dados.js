@@ -31,7 +31,10 @@ module.exports = async (req, res) => {
       }
       const pub = (d.eventos || []).filter(e => ['Publicado', 'Inscrições abertas', 'Esgotado', 'Inscrições encerradas'].includes(e.status));
       seg.corsPublico(req, res, 'GET,OPTIONS'); res.setHeader('Cache-Control','public, max-age=60');
-      return res.json({ eventos: pub, publico: true });
+      const waDig = String((d.config && d.config.whatsapp) || '').replace(/\D/g, '');
+      const whatsappEquipe = waDig.length >= 12 ? waDig
+        : waDig.length >= 10 ? '55' + waDig : '55629915424777';
+      return res.json({ eventos: pub, publico: true, whatsappEquipe });
     }
     if (req.method === 'PUT') {
       if (!(await autenticado(req))) return res.status(401).json({ erro: 'login necessario' });

@@ -24,6 +24,7 @@ code.copia{display:block;word-break:break-all;background:#f3f4f6;border:1px soli
 .badge.ok{background:#dcfce7;color:#166534}.badge.red{background:#fee2e2;color:#991b1b}
 .mpfield{padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;min-height:20px}
 .btn:disabled{opacity:.6}
+.btn.whats{background:#25D366;color:#06351a;text-align:center;text-decoration:none;box-sizing:border-box}
 </style>
 </head>
 <body>
@@ -74,6 +75,30 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const brl=v=>(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 let eventos=[],metodo="pix",transacao=null,timer=null,mpCfg=null,mpJs=null,mpBin="",mpPaymentMethodId="",forcarPro=false;
+let waEquipe="55629915424777",dadosWhats=null;
+// Botão wa.me (decisão do dono 25/12/2026): nada é enviado automaticamente;
+// o atleta toca, o WhatsApp abre com os detalhes prontos e ele envia.
+function textoWhats(d){
+ const pag=d.status==="Confirmado"?"confirmado ✅":d.status==="Rejeitado"?"rejeitado ❌"
+  :d.status==="Expirado"?"Pix expirado ⏰":"aguardando pagamento ⏳";
+ return ["Olá! Acabei de me inscrever na Nature's Prime Run. 🏃",
+  d.nome?"Nome: "+d.nome:"",
+  d.evento?"Evento: "+d.evento:"",
+  d.distancia?"Distância: "+d.distancia:"",
+  d.camiseta?"Camiseta: "+d.camiseta:"",
+  "Valor: "+brl(d.valor),
+  "Pagamento: "+pag,
+  (d.numero!==undefined&&d.numero!==null&&d.numero!=="")?"Inscrição nº: "+d.numero:"",
+  d.codigo?"Código de check-in: "+d.codigo:""].filter(Boolean).join("\n");
+}
+function botaoWhats(d){
+ return '<p><a class="btn whats" target="_blank" rel="noopener" href="https://wa.me/'+waEquipe
+  +'?text='+encodeURIComponent(textoWhats(d))+'">💬 Enviar detalhes no WhatsApp</a></p>'
+  +'<p class="sub" style="font-size:12.5px">Abre o WhatsApp da equipe com os detalhes prontos — é só tocar enviar.</p>';
+}
+function atualizarBotaoWhats(){
+ const box=$("#boxWhats");if(box&&dadosWhats)box.innerHTML=botaoWhats(dadosWhats);
+}
 const idem=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());
 function atualizarMetodo(){
  $("#mPix").classList.toggle("on",metodo==="pix");
@@ -124,6 +149,7 @@ async function carregar(){
  }catch(e){}
  try{
   const d=await (await fetch("/api/dados")).json();
+  if(d.whatsappEquipe)waEquipe=String(d.whatsappEquipe).replace(/\D/g,"")||waEquipe;
   eventos=(d.eventos||[]).filter(e=>["Publicado","Inscrições abertas"].includes(e.status));
   const pre=new URLSearchParams(location.search).get("evento");
   $("#evento").innerHTML='<option value="">Selecione o evento…</option>'+eventos.map(e=>'<option value="'+e.id+'"'+(e.id===pre?" selected":"")+">"+esc(e.nome)+"</option>").join("");
@@ -134,6 +160,8 @@ async function carregar(){
 $("#evento").onchange=infoEvento;
 function mostrarPagamento(r){
  transacao=r.transacaoId;
+ dadosWhats={nome:r.nome||"",evento:r.evento||"",distancia:r.distancia||"",camiseta:r.camiseta||"",
+  valor:r.valor,numero:r.numero,status:r.status||"Pendente",codigo:(r.checkin&&r.checkin.codigo)||""};
  $("#formCard").style.display="none";
  const c=$("#pagCard");c.style.display="block";
  c.innerHTML="<h2>"+esc(r.evento||"Inscrição")+"</h2>"
@@ -148,7 +176,7 @@ function mostrarPagamento(r){
     +'<p class="sub" style="font-size:12.5px">Use só uma das opções (QR daqui ou página do Mercado Pago) para não pagar duas vezes.</p>':"")
   +'<p id="boxRenovar" style="display:none"><button class="btn" type="button" id="btnRenovar">Gerar novo Pix</button></p>'
   +'<p class="sub">Assim que o Mercado Pago confirmar, esta página atualiza sozinha. Guarde o código da transação: <code>'+esc(r.transacaoId)+"</code></p>"
-  +'<div id="boxCheckin"></div>';
+  +'<div id="boxCheckin"></div><div id="boxWhats">'+botaoWhats(dadosWhats)+'</div>';
  const bf=$("#btnFallback");if(bf)bf.onclick=()=>renovar("checkoutpro",bf);
  const br=$("#btnRenovar");if(br)br.onclick=()=>renovar("pix",br);
  clearInterval(timer);timer=setInterval(consultar,5000);consultar();
@@ -185,10 +213,15 @@ async function consultar(){
  try{
   const r=await (await fetch("/api/mercadopago/status?transacao="+encodeURIComponent(transacao))).json();
   const st=$("#st");if(!st||!r.ok)return;
-  if(r.status==="Confirmado"){st.textContent="PAGO — inscrição confirmada ✅";st.className="badge ok";clearInterval(timer);mostrarCheckin(r.checkin)}
+  if(r.status==="Confirmado"){st.textContent="PAGO — inscrição confirmada ✅";st.className="badge ok";clearInterval(timer);mostrarCheckin(r.checkin);
+   if(dadosWhats){dadosWhats.status="Confirmado";dadosWhats.codigo=(r.checkin&&r.checkin.codigo)||dadosWhats.codigo;
+    if(r.nome)dadosWhats.nome=r.nome;if(r.distancia)dadosWhats.distancia=r.distancia;
+    if(r.camiseta)dadosWhats.camiseta=r.camiseta;atualizarBotaoWhats()}}
   else if(r.expirado){st.textContent="Pix expirado — gere um novo abaixo";st.className="badge red";
+   if(dadosWhats){dadosWhats.status="Expirado";atualizarBotaoWhats()}
    clearInterval(timer);const b=$("#boxRenovar");if(b)b.style.display="block"}
   else if(r.status==="Rejeitado"){st.textContent="Pagamento rejeitado — gere um novo Pix ou fale com a organização";st.className="badge red";
+   if(dadosWhats){dadosWhats.status="Rejeitado";atualizarBotaoWhats()}
    clearInterval(timer);const b=$("#boxRenovar");if(b)b.style.display="block"}
   else st.textContent="Aguardando pagamento…";
  }catch(e){}
@@ -223,7 +256,11 @@ $("#f").onsubmit=async e=>{
  if(t){ // retorno do checkout: só consulta a situação real, nunca aprova aqui
   transacao=t;
   try{const r=await (await fetch("/api/mercadopago/status?transacao="+encodeURIComponent(t))).json();
-   if(r.ok){mostrarPagamento({transacaoId:t,numero:r.numero,evento:r.evento,valor:r.valor,metodo:r.metodo,expiraEm:r.expiraEm,qrCodeBase64:r.qrCodeBase64,pixCopiaCola:r.pixCopiaCola,checkoutUrl:r.checkoutUrl});return}
+   if(r.ok){try{const dd=await (await fetch("/api/dados")).json();
+     if(dd.whatsappEquipe)waEquipe=String(dd.whatsappEquipe).replace(/\D/g,"")||waEquipe}catch(e){}
+    mostrarPagamento({transacaoId:t,numero:r.numero,evento:r.evento,valor:r.valor,metodo:r.metodo,status:r.status,
+     nome:r.nome,distancia:r.distancia,camiseta:r.camiseta,checkin:r.checkin,
+     expiraEm:r.expiraEm,qrCodeBase64:r.qrCodeBase64,pixCopiaCola:r.pixCopiaCola,checkoutUrl:r.checkoutUrl});return}
   }catch(e){}
  }
  carregar();
